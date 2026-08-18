@@ -258,7 +258,7 @@ STR = {
  "why_init": ("ppid=1（已被 init 收養）", "ppid=1 (reparented to init)", "ppid=1（init に引き取られた）"),
  "why_tty":  ("tty {v} 已無登入", "tty {v} has no login", "tty {v} にログインなし"),
  "why_notty":("無 tty", "no tty", "tty なし"),
- "grp":      ("{n} 個 session", "{n} sessions", "{n} セッション"),
+ "grp":      ("{n} 個 session", "{n} session(s)", "{n} セッション"),
  "grp_live": ("   執行中 {n}", "   {n} running", "   実行中 {n}"),
  # 詳情面板
  "d_uuid": ("UUID", "UUID", "UUID"), "d_name": ("名稱", "Name", "名前"),
