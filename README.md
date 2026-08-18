@@ -34,7 +34,7 @@ cd Claude-Sessions-Manager
 ./claude-sessions.py
 ```
 
-需求：Python 3.8+、Linux/macOS、已安裝 Claude Code。
+需求：Python 3.8+、Linux 或 macOS、已安裝 Claude Code。
 
 ## 語言
 
@@ -240,7 +240,7 @@ Claude Code 2.1.234　通過 19　失敗 0　略過 0
 
 **其他限制**
 
-- 僅在 Linux 測試過；`--orphans` 依賴 `/proc`，macOS 不適用（其餘功能應可運作）
+- Linux 與 macOS 皆可（程序列舉用 `ps`，不依賴 `/proc`）
 - 不提供 rename——`/rename` 是往 transcript 追加紀錄，做了會讓本工具從「唯讀」變成
   「寫入官方內部格式」。改名請用 session 內的 `/rename` 或 `/resume` picker 的 `Ctrl+R`
 - 介面支援 zh / en / ja；程式內的註解與 docstring 維持中文（給維護者看）

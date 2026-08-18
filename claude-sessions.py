@@ -626,30 +626,39 @@ def load(sort_key="mtime"):
 
 
 # ───────────────────────── 殘留程序 ─────────────────────────
-def ancestors():
-    pids, pid = set(), os.getpid()
-    while pid and pid != 1:
-        pids.add(pid)
-        try:
-            pid = int((pathlib.Path("/proc") / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()[1])
-        except Exception:
-            break
-    return pids
+def ps_snapshot():
+    """全系統程序快照 [{pid, ppid, tty, cmd}]，Linux 與 macOS 共用。
 
-
-def proc_info(pid):
-    base = pathlib.Path("/proc") / str(pid)
+    不讀 /proc —— macOS 沒有這個檔案系統。`ps -Ao pid=,ppid=,tty=,command=`
+    兩邊都支援，而且 tty 欄位與 `who` 的第二欄格式一致，可直接字串比對：
+        Linux  ps: pts/5    who: pts/5     無 tty 時 ps 顯示 "?"
+        macOS  ps: ttys006  who: ttys006   無 tty 時 ps 顯示 "??"
+    強制 LC_ALL=C：ps 的部分欄位會隨 locale 變成本地化格式。
+    """
     try:
-        cmd = base.joinpath("cmdline").read_bytes().decode("utf-8", "replace").replace("\0", " ").strip()
-        stat = base.joinpath("stat").read_text().rsplit(")", 1)[1].split()
-        ppid, tty_nr = int(stat[1]), int(stat[4])
-        tty = ""
-        if tty_nr:
-            major, minor = (tty_nr >> 8) & 0xFF, (tty_nr & 0xFF) | ((tty_nr >> 12) & 0xFFF00)
-            tty = f"pts/{minor}" if major == 136 else f"tty{minor}"
-        return {"pid": pid, "cmd": cmd, "ppid": ppid, "tty": tty}
+        r = subprocess.run(["ps", "-Ao", "pid=,ppid=,tty=,command="],
+                           capture_output=True, text=True, timeout=20,
+                           env={**os.environ, "LC_ALL": "C"})
     except Exception:
-        return None
+        return []
+    out = []
+    for line in r.stdout.splitlines():
+        f = line.split(None, 3)
+        if len(f) < 4 or not f[0].isdigit():
+            continue
+        out.append({"pid": int(f[0]), "ppid": int(f[1]),
+                    "tty": "" if f[2] in ("?", "??", "-") else f[2], "cmd": f[3]})
+    return out
+
+
+def ancestors(snap=None):
+    """自己與所有祖先 pid —— 用來排除誤判（本工具自己的 argv 就含 uuid）。"""
+    by_pid = {p["pid"]: p["ppid"] for p in (snap if snap is not None else ps_snapshot())}
+    pids, pid = set(), os.getpid()
+    while pid and pid != 1 and pid not in pids:
+        pids.add(pid)
+        pid = by_pid.get(pid, 0)
+    return pids
 
 
 def orphan_jobs():
@@ -677,64 +686,35 @@ def orphan_jobs():
 
 
 def orphans():
-    """SSH 斷線殘留：ppid 已成 1，或 tty 已無登入。"""
+    """SSH 斷線殘留：ppid 已成 1、或 tty 已無登入、或完全沒有 tty。"""
     try:
-        live_tty = {l.split()[1] for l in subprocess.run(["who"], capture_output=True, text=True).stdout.splitlines() if len(l.split()) > 1}
+        live_tty = {l.split()[1] for l in subprocess.run(
+            ["who"], capture_output=True, text=True, timeout=20,
+            env={**os.environ, "LC_ALL": "C"}).stdout.splitlines() if len(l.split()) > 1}
     except Exception:
         live_tty = set()
-    # 背景 agent 本來就沒有 tty、且由 daemon worker 托管，不能算殘留。
-    # 用 jobs/ 裡登記的 sessionId 精確排除。
+    # 有 job 在管的背景 agent 本來就沒有 tty，不能算殘留；用 jobs/ 登記的 sessionId 精確排除。
     managed = {j["sessionId"] for j in scan_jobs()[1] if j["sessionId"]}
-    skip, found = ancestors(), []
-    for d in pathlib.Path("/proc").iterdir():
-        if not d.name.isdigit() or int(d.name) in skip:
+    snap = ps_snapshot()
+    skip, found = ancestors(snap), []
+    for pr in snap:
+        if pr["pid"] in skip or "claude" not in pr["cmd"]:
             continue
-        p = proc_info(int(d.name))
-        if not p or "claude" not in p["cmd"]:
-            continue
-        if any(x in p["cmd"] for x in ("bg-pty-host", "bg-spare", "daemon run")):
-            continue            # 正常的基礎設施程序
-        if any(sid in p["cmd"] for sid in managed):
-            continue            # 有job在管的背景 agent，不是殘留
+        if any(x in pr["cmd"] for x in ("bg-pty-host", "bg-spare", "daemon run",
+                                        "Claude.app", "claude-sessions.py")):
+            continue                            # 基礎設施程序與本工具自己
+        if any(sid in pr["cmd"] for sid in managed):
+            continue                            # 有 job 在管的背景 agent
         why = []
-        if p["ppid"] == 1:
+        if pr["ppid"] == 1:
             why.append(t("why_init"))
-        if p["tty"] and p["tty"] not in live_tty:
-            why.append(t("why_tty", v=p["tty"]))
-        if not p["tty"]:
+        if pr["tty"] and pr["tty"] not in live_tty:
+            why.append(t("why_tty", v=pr["tty"]))
+        if not pr["tty"]:
             why.append(t("why_notty"))
         if why:
-            p["why"] = "、".join(why)
-            p["type"] = "proc"
-            found.append(p)
+            found.append({**pr, "why": t("sep").join(why), "type": "proc"})
     return found + orphan_jobs()
-
-
-# ───────────────────────── plan 檔 ─────────────────────────
-def plan_dir(cwd):
-    """settings.json 的 plansDirectory（相對 project root）；未設定則為 ~/.claude/plans/。"""
-    try:
-        rel = json.loads(SETTINGS.read_text(encoding="utf-8")).get("plansDirectory")
-        if rel and cwd:
-            return pathlib.Path(cwd) / rel
-    except Exception:
-        pass
-    return CLAUDE / "plans"
-
-
-def plan_files(s, others):
-    """該 session 的 plan 檔。
-
-    slug 會隨 fork / branch 一起被複製進新 session，所以同一個 slug 可能有多個擁有者。
-    只有「沒有其他 session 使用同一 slug」時才刪，否則會誤刪別人還在用的 plan。
-    """
-    slug = s.get("slug")
-    if not slug:
-        return []
-    if any(o["uuid"] != s["uuid"] and o.get("slug") == slug for o in others or []):
-        return []                                  # 被別的 session 共用 → 保留
-    f = plan_dir(s["cwd"]) / f"{slug}.md"
-    return [f] if f.exists() else []
 
 
 # ───────────────────────── 刪除 ─────────────────────────
