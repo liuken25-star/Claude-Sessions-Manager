@@ -295,7 +295,12 @@ def load_lang():
     return detect_lang()
 
 
+NO_PERSIST = bool(os.environ.get("CLAUDE_SESSIONS_NO_PERSIST"))
+
+
 def save_lang(v):
+    if NO_PERSIST:
+        return                                # 遠端測試時不要動到使用者偏好
     try:
         CONFIG.parent.mkdir(parents=True, exist_ok=True)
         d = {}
@@ -398,6 +403,8 @@ def load_theme():
 
 
 def save_theme(v):
+    if NO_PERSIST:
+        return
     try:
         CONFIG.parent.mkdir(parents=True, exist_ok=True)
         d = {}
@@ -696,12 +703,14 @@ def orphans():
     # 有 job 在管的背景 agent 本來就沒有 tty，不能算殘留；用 jobs/ 登記的 sessionId 精確排除。
     managed = {j["sessionId"] for j in scan_jobs()[1] if j["sessionId"]}
     snap = ps_snapshot()
+    alive_pids = {pr["pid"] for pr in snap}
     skip, found = ancestors(snap), []
     for pr in snap:
         if pr["pid"] in skip or "claude" not in pr["cmd"]:
             continue
         if any(x in pr["cmd"] for x in ("bg-pty-host", "bg-spare", "daemon run",
-                                        "Claude.app", "claude-sessions.py")):
+                                        "Claude.app", ".vscode/extensions",
+                                        "claude-sessions.py")):
             continue                            # 基礎設施程序與本工具自己
         if any(sid in pr["cmd"] for sid in managed):
             continue                            # 有 job 在管的背景 agent
@@ -710,11 +719,41 @@ def orphans():
             why.append(t("why_init"))
         if pr["tty"] and pr["tty"] not in live_tty:
             why.append(t("why_tty", v=pr["tty"]))
-        if not pr["tty"]:
+        # 「沒有 tty」單獨不成立：macOS 上任何由 GUI 託管的 claude
+        # （VS Code extension、Claude.app）本來就沒有 tty，但父程序還活著、
+        # 有人在管它。只有在「沒有 tty 且父程序也不在了」才算殘留。
+        if not pr["tty"] and pr["ppid"] not in alive_pids:
             why.append(t("why_notty"))
         if why:
             found.append({**pr, "why": t("sep").join(why), "type": "proc"})
     return found + orphan_jobs()
+
+
+# ───────────────────────── plan 檔 ─────────────────────────
+def plan_dir(cwd):
+    """settings.json 的 plansDirectory（相對 project root）；未設定則為 ~/.claude/plans/。"""
+    try:
+        rel = json.loads(SETTINGS.read_text(encoding="utf-8")).get("plansDirectory")
+        if rel and cwd:
+            return pathlib.Path(cwd) / rel
+    except Exception:
+        pass
+    return CLAUDE / "plans"
+
+
+def plan_files(s, others):
+    """該 session 的 plan 檔。
+
+    slug 會隨 fork / branch 一起被複製進新 session，所以同一個 slug 可能有多個擁有者。
+    只有「沒有其他 session 使用同一 slug」時才刪，否則會誤刪別人還在用的 plan。
+    """
+    slug = s.get("slug")
+    if not slug:
+        return []
+    if any(o["uuid"] != s["uuid"] and o.get("slug") == slug for o in others or []):
+        return []                                  # 被別的 session 共用 → 保留
+    f = plan_dir(s["cwd"]) / f"{slug}.md"
+    return [f] if f.exists() else []
 
 
 # ───────────────────────── 刪除 ─────────────────────────
@@ -924,7 +963,7 @@ def cli_list(rows, as_json=False):
                            for k, v in r.items() if k != "live"} for r in rows],
                          ensure_ascii=False, indent=2))
         return
-    print(f"{fit('', 4)}{fit(t('c_sess'), 10)}{fit(t('c_name'), 34)}{fit(t('c_proj'), 22)}"
+    print(f"{fit('', 4)}{fit(t('c_sess'), 10)}{fit(t('c_name'), 33)} {fit(t('c_proj'), 22)}"
           f"{fit(t('c_size'), 8)}{fit(t('c_last'), 10)}")
     print("─" * 88)
     for r in rows:
@@ -1124,7 +1163,7 @@ class UI:
         # 欄位標題
         if self.mode == "sessions":
             hdr = ("    " + fit(t("c_sess"), 10) + fit(t("c_name"), 32)
-                   + ("" if self.grouped else fit(t("c_proj"), 20))
+                   + ("" if self.grouped else " " + fit(t("c_proj"), 19))
                    + fit(t("c_size"), 9) + fit(t("c_msgs"), 6) + fit(t("c_last"), 10))
             if self.grouped:
                 hdr = "  " + hdr
@@ -1156,8 +1195,8 @@ class UI:
                        + ("⚙" if it.get("job") else " ")
                 tick = "✓" if it["uuid"] in self.picked else " "
                 proj = "" if self.grouped else fit(
-                    pathlib.Path(it["cwd"]).name if it["cwd"] else it["proj"].name, 20)
-                line = (f"{tick}{mark} {indent}{it['uuid'][:8]:<10}{fit(display_name(it), 32)}{proj}"
+                    pathlib.Path(it["cwd"]).name if it["cwd"] else it["proj"].name, 19)
+                line = (f"{tick}{mark} {indent}{it['uuid'][:8]:<10}{fit(display_name(it), 31)} {proj}"
                         f"{it['size']//1024:>6}K  {it['msgs'] or '-':>4}  {ago(it['mtime']):>8}")
             else:                                   # 殘留檢視
                 if it.get("type") == "job":

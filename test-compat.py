@@ -264,16 +264,71 @@ def t_tool():
     return (PASS if not miss else FAIL), f"{len(need)} 個函式齊備" if not miss else f"缺 {miss}"
 
 
+@check("沒有未定義的名稱（全檔靜態掃描）", "程式會在執行到那一行時 NameError 崩潰")
+def t_undefined():
+    """用 ast 掃出所有被「讀取」的名稱，比對模組全域 + builtins + 各層區域變數。
+
+    白名單式的「核心函式齊備」檢查抓不到這種 bug：它只查你想得到的名字。
+    2026-08-18 就是這樣漏掉一次——一個切片式的改寫誤刪了 plan_dir/plan_files，
+    直到有人按下 TUI 的 i 才發現。這個檢查改為反向驗證：任何讀得到的名稱都必須有來源。
+    """
+    import ast as _ast, builtins
+    src = (HERE / "claude-sessions.py").read_text(encoding="utf-8")
+    tree = _ast.parse(src)
+    module_names = {n.name for n in _ast.walk(tree)
+                    if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef))}
+    for n in _ast.walk(tree):
+        if isinstance(n, _ast.Assign):
+            for tgt in n.targets:
+                for sub in _ast.walk(tgt):
+                    if isinstance(sub, _ast.Name):
+                        module_names.add(sub.id)
+        elif isinstance(n, (_ast.Import, _ast.ImportFrom)):
+            for a in n.names:
+                module_names.add((a.asname or a.name).split(".")[0])
+    known = module_names | set(dir(builtins))
+    missing = {}
+    for fn in _ast.walk(tree):
+        if not isinstance(fn, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+            continue
+        local = {a.arg for a in fn.args.args + fn.args.kwonlyargs}
+        if fn.args.vararg: local.add(fn.args.vararg.arg)
+        if fn.args.kwarg: local.add(fn.args.kwarg.arg)
+        for n in _ast.walk(fn):
+            if isinstance(n, _ast.Name) and isinstance(n.ctx, (_ast.Store, _ast.Del)):
+                local.add(n.id)
+            elif isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)):
+                local.add(n.name)
+            elif isinstance(n, _ast.ExceptHandler) and n.name:
+                local.add(n.name)
+            elif isinstance(n, (_ast.comprehension,)):
+                for sub in _ast.walk(n.target):
+                    if isinstance(sub, _ast.Name): local.add(sub.id)
+            elif isinstance(n, _ast.arg):
+                local.add(n.arg)
+        for n in _ast.walk(fn):
+            if isinstance(n, _ast.Name) and isinstance(n.ctx, _ast.Load):
+                if n.id not in known and n.id not in local:
+                    missing.setdefault(n.id, n.lineno)
+    if missing:
+        return FAIL, "、".join(f"{k}（第 {v} 行）" for k, v in sorted(missing.items(), key=lambda x: x[1])[:5])
+    return PASS, "全檔無未定義名稱"
+
+
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
 def t_load():
     m = load_tool()
     rows = m.load()
     if not rows:
         return SKIP, "本機無 session"
-    blank = [r for r in rows if not m.display_name(r).strip() or m.display_name(r) == "(無標題)"]
+    # 全新的 session 還沒被 Claude Code 產生標題，顯示「(無標題)」是預期行為——
+    # 只有「有訊息卻取不到名稱」才代表欄位真的改了。
+    blank = [r for r in rows
+             if (r.get("msgs") or 0) > 0 and not (r["custom"] or r["ai"] or r["first"])]
+    fresh = sum(1 for r in rows if not (r["custom"] or r["ai"] or r["first"]))
     return (PASS if not blank else FAIL), (
-        f"{len(rows)} 條，名稱全部可解析"
-        if not blank else f"{len(blank)} 條取不到名稱（欄位可能改了）")
+        f"{len(rows)} 條，名稱全部可解析" + (f"（{fresh} 條是尚未產生標題的新 session）" if fresh else "")
+        if not blank else f"{len(blank)} 條有訊息卻取不到名稱（欄位可能改了）")
 
 
 # ─────────────────────── 動態（--live）───────────────────────
@@ -414,7 +469,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_load):
         fn()
 
     if a.live:
