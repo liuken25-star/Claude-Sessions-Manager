@@ -687,6 +687,31 @@ def t_detail_orphan():
     return PASS, f"{want} 種組合皆有面板、標籤未被截斷"
 
 
+@check("--restore 不接受會跑出回收桶的名稱", "還原會把家目錄的檔案搬進 ~/.claude")
+def t_restore_contained():
+    """`--restore` 的參數必須是回收桶裡的目錄名，不能是路徑。
+
+    `TRASH / name` 在 name 為絕對路徑時，pathlib 會把整段取代掉——
+    `Path("/a/b") / "/Users/x"` 就是 `/Users/x`。那之後的還原迴圈會拿家目錄
+    當來源，把使用者的檔案一個個搬進 ~/.claude。這件事真的發生過，所以
+    這道檢查驗的是「守衛在動手之前就擋下來」。
+    """
+    m = load_tool()
+    bad = []
+    for name in ("/tmp", "..", "../..", "a/b", ""):
+        try:
+            m.cli_restore(name)
+        except SystemExit:
+            continue                       # 正確：擋下並離開
+        except Exception as e:
+            bad.append(f"{name!r}→{type(e).__name__}")
+            continue
+        bad.append(f"{name!r}→沒擋")
+    if bad:
+        return FAIL, "、".join(bad)
+    return PASS, "絕對路徑、.. 與含分隔符的名稱都被擋下"
+
+
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
 def t_load():
     m = load_tool()
@@ -844,7 +869,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_purge_gate, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_purge_gate, t_restore_contained, t_load):
         fn()
 
     if a.live:

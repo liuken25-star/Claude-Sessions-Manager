@@ -321,6 +321,12 @@ STR = {
  "tr_how": ("還原：./claude-sessions.py --restore <目錄名>",
             "Restore: ./claude-sessions.py --restore <dir>",
             "復元：./claude-sessions.py --restore <ディレクトリ名>"),
+ "tr_bad":   ("⛔ --restore 只接受回收桶裡的目錄「名稱」，不是路徑：{p}\n"
+              "   請用 --trash 看有哪些名稱（形如 20260818-181547）",
+               "⛔ --restore takes the NAME of a trash directory, not a path: {p}\n"
+               "   Run --trash to see the names (they look like 20260818-181547)",
+               "⛔ --restore はゴミ箱ディレクトリの「名前」のみ受け付けます（パス不可）：{p}\n"
+               "   --trash で名前を確認してください（例：20260818-181547）"),
  "tr_notfound": ("找不到 {p}", "not found: {p}", "見つかりません: {p}"),
  "tr_skip": ("  略過（原位已存在）: {r}", "  skipped (already exists): {r}", "  スキップ（既存）: {r}"),
  "tr_back": ("  還原 {r}", "  restored {r}", "  復元 {r}"),
@@ -1242,8 +1248,20 @@ def cli_trash():
 
 
 def cli_restore(name):
-    """把某次刪除的內容搬回原位，並把 history 行併回去。"""
+    """把某次刪除的內容搬回原位，並把 history 行併回去。
+
+    `name` 必須是回收桶裡的**目錄名**。這裡的檢查不是防惡意輸入，是防手滑：
+    `TRASH / name` 在 name 為絕對路徑時，pathlib 會把整段路徑取代掉
+    （`Path("/a/b") / "/Users/x"` → `/Users/x`），於是下面那個迴圈會拿家目錄
+    當來源，把使用者的檔案一個一個搬進 ~/.claude。實際發生過。
+    """
+    if pathlib.Path(name).is_absolute() or os.sep in name or name in ("", ".", ".."):
+        sys.exit(t("tr_bad", p=name))
     d = TRASH / name
+    try:                                  # 符號連結、`..` 之類仍可能跑出去
+        d.resolve().relative_to(TRASH.resolve())
+    except ValueError:
+        sys.exit(t("tr_bad", p=name))
     if not d.is_dir():
         sys.exit(t("tr_notfound", p=d))
     back = 0
