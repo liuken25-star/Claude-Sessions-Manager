@@ -12,7 +12,13 @@
 
 離開碼：0 = 全數通過（SKIP 不算失敗），1 = 有 FAIL。
 """
-import argparse, importlib.util, json, os, pathlib, re, shutil, subprocess, sys, time
+import sys
+
+# 本測試會 import claude-sessions.py，預設會在旁邊留下 __pycache__/。
+# 對「載入一個小模組」而言快取毫無效益，關掉以保持目錄乾淨。
+sys.dont_write_bytecode = True
+
+import argparse, importlib.util, json, os, pathlib, re, shutil, subprocess, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
