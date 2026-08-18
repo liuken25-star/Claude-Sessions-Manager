@@ -1057,7 +1057,9 @@ class UI:
         # 內容
         for i, ent in enumerate(entries[self.top:self.top + body]):
             y, idx = 2 + i, self.top + i
-            attr = curses.A_REVERSE if idx == self.sel else 0
+            # 不用 A_REVERSE：它會把整列填成色塊。游標改以粗體＋底線標示，
+            # 主要內容區因此完全沒有底色。
+            attr = (curses.A_BOLD | curses.A_UNDERLINE) if idx == self.sel else 0
             kind, it, stat = ent
             if kind == "header":
                 arrow = "▸" if it in self.collapsed else "▾"
@@ -1109,10 +1111,12 @@ class UI:
         bw = min(w - 4, max((dwidth(l) for l in lines), default=20) + 4)
         bh = min(h - 4, len(lines) + 2)
         y0, x0 = (h - bh) // 2, (w - bw) // 2
-        for y in range(bh):
-            self.put(y0 + y, x0, " " * bw, curses.A_REVERSE)
+        for y in range(bh):                       # 先清出區域（無底色）
+            self.put(y0 + y, x0, " " * bw)
+        self.put(y0, x0, "─" * bw, curses.A_DIM)
+        self.put(y0 + bh - 1, x0, "─" * bw, curses.A_DIM)
         for i, l in enumerate(lines[:bh - 2]):
-            self.put(y0 + 1 + i, x0 + 2, fit(l, bw - 4), curses.A_REVERSE)
+            self.put(y0 + 1 + i, x0 + 2, fit(l, bw - 4))
 
     # ---------- 動作 ----------
     def act_detail(self):
