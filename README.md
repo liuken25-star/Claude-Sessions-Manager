@@ -1,0 +1,188 @@
+# Claude Sessions Manager
+
+跨 project 管理 [Claude Code](https://code.claude.com) 的 session：列出、開啟、停止、清理、刪除。
+純 Python 標準函式庫（`curses`），**無外部相依**。
+
+```
+ claude-sessions  ·  Claude Code 2.1.234   17/17 sessions   執行中 1   保留 3650 天
+    session   名稱                            project             大小     訊息  最後活動
+ ●   78bd1ada  重構 auth 模組                  my-app             5254K  1685       2秒前
+  ▪⚙ 3cb79623  跑測試套件                      my-app               16K     7       1時前
+     452b14ce  排查 CI 失敗                    infra               117K    55       3時前
+
+ Enter 開啟   n 新開   N 新開(不留)   i 詳情   Space 選取   a 全選
+ Tab 分組    / 搜尋   d 刪除        K 停止   R 清 job    o 殘留   q 離開
+```
+
+## 它補的是什麼
+
+Claude Code 官方工具有幾個缺口：
+
+| 想做的事 | 官方 | 本工具 |
+|---|---|---|
+| 跨 project 列出所有 session | 只有 TUI（`/resume` picker 按 `Ctrl+A`） | ✅ 也有非互動模式，可腳本化 |
+| 刪除**單一** session | ❌ 無指令（只有 project 粒度的 `claude project purge`） | ✅ 含完整 on-disk 足跡 |
+| 找出 SSH 斷線殘留的程序 | ❌ | ✅ |
+| 清掉已完成但沒清的 job | 只能逐一 `claude rm <id>` | ✅ 可批次 |
+| 看 `claude -p` 產生的 session | ❌ 對 picker 隱形 | ✅ `--entry sdk-cli` |
+
+## 安裝
+
+```bash
+git clone https://github.com/liuken25-star/Claude-Sessions-Manager.git
+cd Claude-Sessions-Manager
+./claude-sessions.py
+```
+
+需求：Python 3.8+、Linux/macOS、已安裝 Claude Code。
+
+## 用法
+
+```bash
+./claude-sessions.py                        # TUI
+./claude-sessions.py --list                 # 非互動列出（可管線處理）
+./claude-sessions.py --json                 # JSON 輸出
+./claude-sessions.py --orphans              # 殘留程序與孤兒 job
+./claude-sessions.py --cwd my-app           # 只列 cwd 含關鍵字的
+./claude-sessions.py --entry sdk-cli        # 只列 claude -p 產生的
+./claude-sessions.py --cleanup-days 3650    # 設定 transcript 保留天數
+```
+
+非 TTY（管線、重導向）時自動退回 `--list`。
+
+### TUI 按鍵
+
+| 鍵 | 作用 |
+|---|---|
+| `j`/`k`、`↑`/`↓`、`PgUp`/`PgDn`、`g`/`G` | 移動 |
+| `Enter` | **在此終端機開啟**：未執行→`claude -r`，背景執行中→`claude attach`；離開後回到清單 |
+| `n` / `N` | 在選中 session 的目錄開新 session／**開新但完全不留紀錄** |
+| `i` | 詳細資料（含刪除會動到的完整路徑、距自動刪除天數、job 資訊） |
+| `Space` / `a` | 選取／全選（分組標題列上按 `Space` 選整組） |
+| `Tab` / `←` `→` | 切換分組檢視／收合展開 |
+| `/` | 搜尋名稱、UUID、cwd（支援中日韓輸入） |
+| `Esc` | 階梯式：先清搜尋 → 再清選取 → 都沒有才離開 |
+| `d` | 刪除 session（**連按兩次**確認，支援批次） |
+| `K` | 停止：背景走 `claude stop`（保留對話），互動送 SIGTERM |
+| `R` | 清除 job（`claude rm`，**連按兩次**，對話不受影響） |
+| `y` | 複製 UUID（OSC 52，SSH／tmux 下都能進本地端剪貼簿） |
+| `c` | 修改 `cleanupPeriodDays` |
+| `o` / `r` / `q` | 殘留檢視／重新掃描／離開 |
+
+### 狀態欄（三格，彼此獨立）
+
+| 顯示 | 意義 |
+|---|---|
+| `●` | 執行中（`claude agents` 裡有 pid） |
+| `▪` | 背景出身（transcript 裡 `sessionKind == "bg"`）——即使程序早已結束仍會顯示 |
+| `⚙` | 有 job（`~/.claude/jobs/<id>/`），按 `R` 可清除 |
+
+## 刪除做了什麼
+
+只刪 `<uuid>.jsonl` 會留下孤兒。本工具清理所有以 sessionId 命名的位置（不存在者自動略過）：
+
+```
+<project>/<uuid>.jsonl / .ccr-tip.json / .precompact.json / <uuid>/
+~/.claude/file-history/<uuid>/     ~/.claude/session-env/<uuid>/
+~/.claude/tasks/<uuid>/            ~/.claude/todos/<uuid>*
+~/.claude/debug/ security/ telemetry/ 的對應檔
+~/.claude/jobs/<id>/               （比對 state.json 的 sessionId，非猜目錄名）
+~/.claude/plans/<slug>.md          （僅在沒有其他 session 共用該 slug 時）
+~/.claude/history.jsonl            該 sessionId 的行（改寫前備份 .bak）
+```
+
+### 安全機制
+
+- **刪除前一定先列出確切路徑**與 `history.jsonl` 命中行數，且 `d` 要連按兩次
+- **拒絕刪除執行中的 session**——程序還在寫檔時刪掉會讓狀態脫節
+- **拒絕停止自己所在的 session**（用 `CLAUDE_CODE_SESSION_ID` 與祖先 pid 雙重判斷）
+- `busy` 狀態的 session 停止前需連按兩次
+- 改寫 `history.jsonl` 前備份
+- 批次刪除時 `history.jsonl` **只改寫一次**，執行中者略過而非中止整批
+- plan 檔只在**沒有其他 session 共用該 slug** 時才刪（fork／branch 會複製 slug）
+- 啟動子程序前清掉繼承的執行期環境變數（見下）
+
+### ⚠ 順帶擋掉的一個坑
+
+Claude Code 開出來的 shell 帶著 `CLAUDE_CODE_CHILD_SESSION=1`，子程序全部繼承。
+帶著它啟動**互動** session 會被當成子 session 而**關閉 transcript 寫入**——
+對話照跑、額度照扣，但磁碟上零痕跡，只有啟動時一行小警告。
+
+本工具的 `Enter`／`n` 在啟動前會清掉這些標記（保留 `CLAUDE_CONFIG_DIR` 等真正的設定），
+所以從工具開出來的 session 一定會被正常記錄。手動情境可用：
+
+```bash
+env -u CLAUDE_CODE_CHILD_SESSION claude
+```
+
+## 相容性測試
+
+本工具建立在**一批從實測推導出來的假設**上：transcript 的欄位名、`jobs/state.json` 的結構、
+`claude agents --json` 的欄位、隱藏子指令是否存在、`stop`／`rm` 的行為分工……
+Claude Code 一改版都可能變，所以把假設固化成可執行的檢查。
+
+```bash
+claude update && ./test-compat.py --live
+```
+
+```
+Claude Code 2.1.234
+上次執行 2.1.234 2026-08-18T17:02：通過 19 失敗 0 （同版本）
+
+靜態檢查（唯讀，不花額度）
+  ✓ transcript 仍有工具依賴的欄位                        必要欄位齊備
+  ✓ 背景項目有 id 欄位、互動項目沒有                          背景 1 / 互動 1 筆符合
+  ✓ 隱藏子指令 attach/stop/rm/logs 仍存在               四個都在
+  ...
+動態檢查（會派一個拋棄式背景任務，結束後自動清除）
+  ✓ jobs/<id>/state.json 結構未變                   sessionId／daemonShort 對應正確
+  ✓ claude stop 結束程序但保留 job                    job 保留、pid 消失，與假設一致
+  ✓ claude rm 刪 job 但保留對話                       job 已刪、對話完好
+
+Claude Code 2.1.234　通過 19　失敗 0　略過 0
+```
+
+- **靜態 15 項**：唯讀 ＋ help 文字比對，不花額度、不寫任何檔
+- **動態 4 項**（`--live`）：派一個拋棄式背景任務驗證 job 生命週期，結束後自動清除
+- 每項失敗都附「**影響什麼功能**」，直接指出要修哪裡
+- 每次執行把 Claude Code 版號連同逐項結果寫進 `test-compat-history.jsonl`，
+  下次自動與「上一個不同版本」比對，只列出狀態改變的項目
+
+```bash
+./test-compat.py --history     # 列出歷次執行
+./test-compat.py --no-record   # 不寫入歷史
+```
+
+離開碼 0 = 全過（SKIP 不算失敗），1 = 有 FAIL，可直接接進 CI。
+
+## 已知風險與限制
+
+**直接解析 transcript。** 官方文件明言 `.jsonl` 的格式是內部實作、版本間會變，
+「scripts that parse these files directly can break on any release」。
+本工具仍這麼做，因為官方沒有非互動的跨 project 查詢介面。降低風險的做法：
+
+- 只讀少數穩定欄位（`cwd` / `aiTitle` / `sessionKind` / `entrypoint` / `timestamp` …），
+  **不碰 `message` 內部結構**
+- 每個欄位都用 `.get()` 加預設值，欄位消失只會顯示成空白，不會拋例外
+- 壞行直接跳過，不中斷掃描
+- **刪除功能用的是路徑規則而非 transcript 內容**，所以不受格式變動影響
+
+升級 Claude Code 後若清單顯示異常，先跑 `./test-compat.py`。
+
+**其他限制**
+
+- 僅在 Linux 測試過；`--orphans` 依賴 `/proc`，macOS 不適用（其餘功能應可運作）
+- 不提供 rename——`/rename` 是往 transcript 追加紀錄，做了會讓本工具從「唯讀」變成
+  「寫入官方內部格式」。改名請用 session 內的 `/rename` 或 `/resume` picker 的 `Ctrl+R`
+- 介面文字為繁體中文
+
+## 相關專案
+
+- [claude-chats-delete](https://github.com/ataleckij/claude-chats-delete) —— Go 寫的 TUI，
+  刪除範圍更廣（含 debug／security／telemetry／plans）。相對地它沒有 dry-run、
+  不清 `history.jsonl`、也沒有「拒絕刪除執行中 session」的保護，且無非互動模式。
+  兩者可並用：常態瀏覽用它，需要腳本化或謹慎刪除時用本工具。
+
+## 授權
+
+MIT

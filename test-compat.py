@@ -1,0 +1,441 @@
+#!/usr/bin/env python3
+"""claude-sessions.py 的相容性測試 —— 驗證它對 Claude Code 的各項假設是否仍成立。
+
+這支測試不測「程式邏輯對不對」，而是測「**Claude Code 還是不是那樣運作**」。
+每次 Claude Code 改版後跑一次，就知道要不要跟著修。
+
+用法:
+    ./test-compat.py            靜態檢查：唯讀 + help 文字，不花額度、不寫任何檔
+    ./test-compat.py --live     額外做動態檢查：派一個拋棄式背景任務驗證 job 生命週期
+                                （會花少量額度，結束後自動清除乾淨）
+    ./test-compat.py -v         失敗時印出細節
+
+離開碼：0 = 全數通過（SKIP 不算失敗），1 = 有 FAIL。
+"""
+import argparse, importlib.util, json, os, pathlib, re, shutil, subprocess, sys, time
+
+HERE = pathlib.Path(__file__).resolve().parent
+CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
+PROJECTS = CLAUDE / "projects"
+HISTORY = HERE / "test-compat-history.jsonl"     # 每次執行的結果，用來跨版本比對
+
+PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
+results = []
+VERBOSE = False
+
+
+def check(name, why=""):
+    """裝飾器：把函式包成一項檢查。回傳 (狀態, 說明)。"""
+    def deco(fn):
+        def run():
+            try:
+                state, detail = fn()
+            except Exception as e:
+                state, detail = FAIL, f"例外：{type(e).__name__}: {e}"
+            results.append((state, name, detail, why))
+            mark = {PASS: "✓", FAIL: "✗", SKIP: "–"}[state]
+            print(f"  {mark} {name:<44}{detail}")
+            if state == FAIL and why and VERBOSE:
+                print(f"      影響：{why}")
+        run.__name__ = fn.__name__
+        return run
+    return deco
+
+
+def load_tool():
+    spec = importlib.util.spec_from_file_location("cs", HERE / "claude-sessions.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def claude(*args, timeout=30):
+    return subprocess.run(["claude", *args], capture_output=True, text=True, timeout=timeout)
+
+
+# ─────────────────────── 靜態：磁碟布局 ───────────────────────
+@check("projects/ 目錄存在且含 .jsonl", "跨 project 列表整個失效")
+def t_projects():
+    if not PROJECTS.is_dir():
+        return FAIL, f"{PROJECTS} 不存在"
+    n = len(list(PROJECTS.glob("*/*.jsonl")))
+    return (PASS if n else SKIP), f"{n} 條 transcript"
+
+
+@check("transcript 是每行一個 JSON 的 JSONL", "整個解析層失效")
+def t_jsonl():
+    files = sorted(PROJECTS.glob("*/*.jsonl"), key=lambda p: p.stat().st_size)
+    if not files:
+        return SKIP, "無樣本"
+    ok = bad = 0
+    for line in files[0].open(encoding="utf-8", errors="replace"):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            json.loads(line); ok += 1
+        except ValueError:
+            bad += 1
+    return (PASS if bad == 0 else FAIL), f"{files[0].stem[:8]}：{ok} 行可解析、{bad} 行壞行"
+
+
+@check("transcript 仍有工具依賴的欄位", "清單會顯示空白名稱／時間")
+def t_fields():
+    need = {"cwd", "timestamp", "type"}
+    nice = {"aiTitle", "sessionKind", "entrypoint", "gitBranch", "version",
+            "messageCount", "lastPrompt", "slug", "customTitle"}
+    seen = set()
+    for f in PROJECTS.glob("*/*.jsonl"):
+        for line in f.open(encoding="utf-8", errors="replace"):
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                seen |= set(json.loads(line).keys())
+            except ValueError:
+                pass
+
+    miss_need, miss_nice = need - seen, nice - seen
+    if miss_need:
+        return FAIL, f"缺少必要欄位 {sorted(miss_need)}"
+    return (PASS if not miss_nice else SKIP), (
+        f"必要欄位齊備" + (f"；未見 {sorted(miss_nice)}（可能只是本機沒用過）" if miss_nice else ""))
+
+
+@check("history.jsonl 每行帶 sessionId / project", "刪除時清不掉 prompt 歷史")
+def t_history():
+    h = CLAUDE / "history.jsonl"
+    if not h.exists():
+        return SKIP, "檔案不存在"
+    keys = set()
+    for line in h.read_text(encoding="utf-8", errors="replace").splitlines()[:50]:
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                keys |= set(json.loads(line).keys())
+            except ValueError:
+                pass
+    miss = {"sessionId", "project"} - keys
+    return (PASS if not miss else FAIL), (f"欄位齊備（{len(keys)} 種）" if not miss else f"缺 {sorted(miss)}")
+
+
+@check("以 sessionId 命名的週邊目錄", "刪除會留下孤兒")
+def t_sidedirs():
+    found = []
+    for d in ("file-history", "session-env", "tasks", "todos"):
+        p = CLAUDE / d
+        if p.is_dir():
+            uuidish = [x for x in p.iterdir() if re.fullmatch(r"[0-9a-f-]{36}", x.name)]
+            if uuidish:
+                found.append(f"{d}({len(uuidish)})")
+    return (PASS if found else SKIP), "、".join(found) or "本機目前都空的，無法驗證命名規則"
+
+
+# ─────────────────────── 靜態：設定 ───────────────────────
+@check("settings.json 可讀且 cleanupPeriodDays 為整數", "保留期顯示／修改失效")
+def t_settings():
+    m = load_tool()
+    days, explicit = m.read_cleanup_days()
+    if not isinstance(days, int) or days < 1:
+        return FAIL, f"讀到 {days!r}"
+    return PASS, f"{days} 天（{'明確設定' if explicit else '預設值'}）"
+
+
+@check("cleanupPeriodDays 最小值仍是 1（0 被拒）", "--cleanup-days 的驗證邏輯需調整")
+def t_days_min():
+    """直接查 binary 的字串。用 rg -aF（固定字串、常數記憶體）——
+    絕不可用 grep -E 的 {0,N} 界限量詞，那會把這台 11 GiB 的機器吃垮。"""
+    exe = pathlib.Path(os.environ.get("CLAUDE_CODE_EXECPATH") or "")
+    if not exe.is_file():
+        cand = sorted((pathlib.Path.home() / ".local/share/claude/versions").glob("*"),
+                      key=lambda p: p.stat().st_mtime, reverse=True)
+        exe = cand[0] if cand else None
+    if not exe or not shutil.which("rg"):
+        return SKIP, "找不到 binary 或未安裝 ripgrep"
+    r = subprocess.run(["rg", "-aFc", "cleanupPeriodDays must be at least 1", str(exe)],
+                       capture_output=True, text=True, timeout=120)
+    hit = r.returncode == 0
+    return (PASS if hit else FAIL), (
+        f"binary 內仍有此限制字串（{exe.name}）" if hit else "限制字串消失，0 可能已被接受")
+
+
+# ─────────────────────── 靜態：指令介面 ───────────────────────
+@check("claude agents --json 輸出可解析的陣列", "執行中狀態、job id 全部讀不到")
+def t_agents_json():
+    r = claude("agents", "--json", "--all")
+    if r.returncode != 0:
+        return FAIL, f"離開碼 {r.returncode}：{(r.stderr or '')[:60]}"
+    data = json.loads(r.stdout or "[]")
+    if not isinstance(data, list):
+        return FAIL, f"不是陣列而是 {type(data).__name__}"
+    keys = set().union(*(d.keys() for d in data)) if data else set()
+    if not data:
+        return SKIP, "目前沒有執行中的 session"
+    miss = {"sessionId", "kind"} - keys
+    return (PASS if not miss else FAIL), (
+        f"{len(data)} 筆，欄位 {sorted(keys & {'pid','id','kind','sessionId','status','state','name'})}"
+        if not miss else f"缺 {sorted(miss)}")
+
+
+@check("背景項目有 id 欄位、互動項目沒有", "K 的 stop/kill 分流會走錯")
+def t_agents_id():
+    data = json.loads(claude("agents", "--json", "--all").stdout or "[]")
+    bg = [a for a in data if a.get("kind") == "background"]
+    inter = [a for a in data if a.get("kind") == "interactive"]
+    if not bg and not inter:
+        return SKIP, "無樣本"
+    prob = []
+    if bg and not all("id" in a for a in bg):
+        prob.append("背景項目缺 id")
+    if inter and any("id" in a for a in inter):
+        prob.append("互動項目竟有 id")
+    return (PASS if not prob else FAIL), "、".join(prob) or f"背景 {len(bg)} / 互動 {len(inter)} 筆符合"
+
+
+@check("隱藏子指令 attach/stop/rm/logs 仍存在", "Enter 開啟、K 停止、R 清 job 失效")
+def t_subcommands():
+    miss = []
+    for c in ("attach", "stop", "rm", "logs"):
+        out = claude(c, "--help", timeout=20).stdout or ""
+        if not out.startswith(f"Usage: claude {c}"):
+            miss.append(c)
+    return (PASS if not miss else FAIL), "四個都在" if not miss else f"消失：{miss}"
+
+
+@check("--no-session-persistence 仍限 --print", "N 鍵若改用 flag 會失效")
+def t_nsp():
+    out = claude("--help").stdout or ""
+    m = re.search(r"--no-session-persistence.{0,400}", out, re.S)
+    if not m:
+        return FAIL, "flag 消失"
+    return (PASS if "only works with --print" in " ".join(m.group(0).split())
+            else SKIP), "限制文字仍在" if "only works with --print" in " ".join(m.group(0).split()) else "限制文字改了，可考慮改用 flag"
+
+
+@check("工具依賴的 flag 仍存在", "對應功能失效")
+def t_flags():
+    out = claude("--help").stdout or ""
+    need = ["--bg", "-p, --print", "-r, --resume", "--fork-session", "-n, --name", "--json"]
+    miss = [f for f in need if f not in out]
+    return (PASS if not miss else FAIL), "全部在" if not miss else f"消失：{miss}"
+
+
+@check("claude project purge --dry-run 仍可用", "project 粒度盤點失效")
+def t_purge():
+    """挑一個「確定有 state」的目錄來測；本測試自己所在的目錄未必有。
+    無 state 時該指令會回離開碼 1 並印 No Claude Code project state found，
+    那也代表指令本身正常，一併視為通過。"""
+    target = None
+    for f in PROJECTS.glob("*/*.jsonl"):
+        for line in f.open(encoding="utf-8", errors="replace"):
+            if '"cwd"' in line:
+                try:
+                    cwd = json.loads(line).get("cwd")
+                except ValueError:
+                    cwd = None
+                if cwd and pathlib.Path(cwd).is_dir():
+                    target = cwd
+                break
+        if target:
+            break
+    target = target or str(HERE)
+    r = claude("project", "purge", "--dry-run", target, timeout=40)
+    out = (r.stdout or "") + (r.stderr or "")
+    if "Purge plan" in out:
+        return PASS, f"對有 state 的目錄產生 Purge plan"
+    if "No Claude Code project state found" in out:
+        return PASS, "指令正常（該目錄無 state）"
+    return FAIL, f"離開碼 {r.returncode}：{out.strip()[:60]}"
+
+
+# ─────────────────────── 靜態：工具自身 ───────────────────────
+@check("claude-sessions.py 可載入且核心函式在", "工具本身壞了")
+def t_tool():
+    m = load_tool()
+    need = ["load", "scan_jobs", "delete_targets", "orphans", "display_name",
+            "stop_session", "remove_job", "clean_env", "read_cleanup_days"]
+    miss = [f for f in need if not hasattr(m, f)]
+    return (PASS if not miss else FAIL), f"{len(need)} 個函式齊備" if not miss else f"缺 {miss}"
+
+
+@check("load() 能列出 session 且名稱非空", "清單顯示異常")
+def t_load():
+    m = load_tool()
+    rows = m.load()
+    if not rows:
+        return SKIP, "本機無 session"
+    blank = [r for r in rows if not m.display_name(r).strip() or m.display_name(r) == "(無標題)"]
+    return (PASS if not blank else FAIL), (
+        f"{len(rows)} 條，名稱全部可解析"
+        if not blank else f"{len(blank)} 條取不到名稱（欄位可能改了）")
+
+
+# ─────────────────────── 動態（--live）───────────────────────
+def live_checks():
+    print("\n動態檢查（會派一個拋棄式背景任務，結束後自動清除）")
+    m = load_tool()
+
+    r = claude("--bg", "只回答 ok，不要做其他事", timeout=90)
+    mm = re.search(r"backgrounded · ([0-9a-f]{8})", r.stdout or "")
+    if not mm:
+        results.append((FAIL, "claude --bg 可派發背景任務", (r.stdout or r.stderr)[:70], "背景相關功能全失效"))
+        print(f"  ✗ {'claude --bg 可派發背景任務':<44}{(r.stdout or r.stderr)[:70]}")
+        return
+    job = mm.group(1)
+    print(f"  ✓ {'claude --bg 可派發背景任務':<44}job {job}")
+    results.append((PASS, "claude --bg 可派發背景任務", f"job {job}", ""))
+    time.sleep(8)
+
+    @check("jobs/<id>/state.json 結構未變", "job 偵測、R 鍵失效")
+    def t_state():
+        f = CLAUDE / "jobs" / job / "state.json"
+        if not f.exists():
+            return FAIL, "state.json 不存在"
+        d = json.loads(f.read_text(encoding="utf-8"))
+        miss = {"sessionId", "daemonShort", "state"} - set(d)
+        if miss:
+            return FAIL, f"缺 {sorted(miss)}"
+        if d["daemonShort"] != d["sessionId"][:8]:
+            return FAIL, f"daemonShort({d['daemonShort']}) ≠ sessionId 前 8 碼"
+        return PASS, f"sessionId／daemonShort 對應正確，state={d['state']}"
+    t_state()
+
+    sid = json.loads((CLAUDE / "jobs" / job / "state.json").read_text())["sessionId"]
+
+    @check("claude stop 結束程序但保留 job", "K 的行為假設不成立")
+    def t_stop():
+        claude("stop", job, timeout=40)
+        time.sleep(3)
+        job_alive = (CLAUDE / "jobs" / job).is_dir()
+        data = json.loads(claude("agents", "--json", "--all").stdout or "[]")
+        entry = [a for a in data if a.get("id") == job]
+        has_pid = bool(entry) and "pid" in entry[0]
+        if not job_alive:
+            return FAIL, "job 被 stop 刪掉了（行為已改變）"
+        if has_pid:
+            return FAIL, "stop 之後仍有 pid"
+        return PASS, "job 保留、pid 消失，與假設一致"
+    t_stop()
+
+    @check("claude rm 刪 job 但保留對話", "R 鍵可能誤刪對話")
+    def t_rm():
+        claude("rm", job, timeout=40)
+        time.sleep(2)
+        job_gone = not (CLAUDE / "jobs" / job).is_dir()
+        tr = [p for p in PROJECTS.glob(f"*/{sid}.jsonl")]
+        if not job_gone:
+            return FAIL, "job 未被刪除"
+        if not tr:
+            return FAIL, "**對話被一併刪除**（嚴重行為變更）"
+        return PASS, "job 已刪、對話完好"
+    t_rm()
+
+    # 清乾淨
+    rows = [r for r in m.load() if r["uuid"] == sid]
+    if rows:
+        ok, removed, hh, _, _ = m.delete_many(rows, m.load())
+        print(f"  · 清理：刪除測試 session（{removed} 個路徑、history {hh} 行）")
+
+
+def claude_version():
+    """只取版號本身，例如 '2.1.234'。"""
+    out = (claude("--version").stdout or "").strip()
+    m = re.search(r"\d+\.\d+\.\d+", out)
+    return m.group(0) if m else (out or "unknown")
+
+
+def prior_runs():
+    if not HISTORY.exists():
+        return []
+    out = []
+    for line in HISTORY.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass
+    return out
+
+
+def compare(prev, ver, states):
+    """跟上一次「不同版本」的紀錄比對，指出哪些檢查換了狀態。"""
+    ref = next((r for r in reversed(prev) if r.get("version") != ver), None)
+    if not ref:
+        return
+    print(f"\n與 {ref['version']}（{ref['when'][:10]}）比對：")
+    old = ref.get("checks", {})
+    changed = [(k, old.get(k, "—"), v) for k, v in states.items() if old.get(k, v) != v]
+    gone = [k for k in old if k not in states]
+    if not changed and not gone:
+        print("  無差異——所有檢查結果與該版本一致")
+    for k, o, n in changed:
+        flag = "⚠" if n == FAIL else "·"
+        print(f"  {flag} {k}：{o} → {n}")
+    for k in gone:
+        print(f"  · {k}：該版有、本次未執行（可能是 --live 沒開）")
+
+
+def main():
+    global VERBOSE
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--live", action="store_true", help="加做動態檢查（會花少量額度）")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--no-record", action="store_true", help="不要寫入 test-compat-history.jsonl")
+    ap.add_argument("--history", action="store_true", help="只列出歷次執行紀錄後結束")
+    a = ap.parse_args()
+    VERBOSE = a.verbose
+
+    if a.history:
+        rows = prior_runs()
+        if not rows:
+            print("尚無紀錄"); return 0
+        print(f"{'版本':<12}{'日期':<12}{'模式':<8}{'通過':>5}{'失敗':>5}{'略過':>5}")
+        for r in rows:
+            print(f"{r['version']:<12}{r['when'][:10]:<12}{'live' if r.get('live') else 'static':<8}"
+                  f"{r['pass']:>5}{r['fail']:>5}{r['skip']:>5}")
+        return 0
+
+    ver = claude_version()
+    print(f"Claude Code {ver}")
+    print(f"設定目錄 {CLAUDE}")
+    last = prior_runs()
+    if last:
+        r = last[-1]
+        same = "（同版本）" if r["version"] == ver else f"（**版本已從 {r['version']} 變更**）"
+        print(f"上次執行 {r['version']} {r['when'][:16]}：通過 {r['pass']} 失敗 {r['fail']} {same}")
+    print()
+    print("靜態檢查（唯讀，不花額度）")
+    for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
+               t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
+               t_flags, t_purge, t_tool, t_load):
+        fn()
+
+    if a.live:
+        live_checks()
+
+    n_pass = sum(1 for s, *_ in results if s == PASS)
+    n_fail = sum(1 for s, *_ in results if s == FAIL)
+    n_skip = sum(1 for s, *_ in results if s == SKIP)
+    states = {name: st for st, name, *_ in results}
+    print(f"\nClaude Code {ver}　通過 {n_pass}　失敗 {n_fail}　略過 {n_skip}")
+
+    compare(last, ver, states)
+
+    if not a.no_record:
+        rec = {"when": time.strftime("%Y-%m-%dT%H:%M:%S"), "version": ver,
+               "live": bool(a.live), "pass": n_pass, "fail": n_fail, "skip": n_skip,
+               "checks": states}
+        with HISTORY.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        print(f"已記錄至 {HISTORY.name}")
+    if n_fail:
+        print("\n失敗項目與影響：")
+        for s, name, detail, why in results:
+            if s == FAIL:
+                print(f"  ✗ {name}\n      {detail}" + (f"\n      影響：{why}" if why else ""))
+    return 1 if n_fail else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

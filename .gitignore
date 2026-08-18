@@ -1,0 +1,3 @@
+__pycache__/
+*.pyc
+test-compat-history.jsonl
