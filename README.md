@@ -88,7 +88,7 @@ cd Claude-Sessions-Manager
 ~/.claude/debug/ security/ telemetry/ 的對應檔
 ~/.claude/jobs/<id>/               （比對 state.json 的 sessionId，非猜目錄名）
 ~/.claude/plans/<slug>.md          （僅在沒有其他 session 共用該 slug 時）
-~/.claude/history.jsonl            該 sessionId 的行（改寫前備份 .bak）
+~/.claude/history.jsonl            該 sessionId 的行（備份帶時間戳，見下）
 ```
 
 ### 回收桶（刪除可還原）
