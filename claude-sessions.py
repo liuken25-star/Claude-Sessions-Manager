@@ -343,9 +343,9 @@ THEMES = {
                         "dim": 59,  "run": 148, "bgm": 197, "job": 186},
 }
 THEME_NAMES = tuple(THEMES)
-THEME = "default"
+THEME = "solarized-light"        # 預設主題
 
-P_BAR, P_SEL, P_DIM, P_RUN, P_BGM, P_JOB, P_BASE = 1, 2, 3, 4, 5, 6, 7
+P_BAR, P_SEL, P_DIM, P_RUN, P_BGM, P_JOB, P_BASE, P_HEAD = 1, 2, 3, 4, 5, 6, 7, 8
 _COLOR_OK = False
 
 
@@ -360,13 +360,14 @@ def init_theme():
         return
     th = THEMES.get(THEME)
     if not th or curses.COLORS < 256:
-        for pid in (P_BAR, P_SEL, P_DIM, P_RUN, P_BGM, P_JOB, P_BASE):
+        for pid in (P_BAR, P_SEL, P_DIM, P_RUN, P_BGM, P_JOB, P_BASE, P_HEAD):
             try: curses.init_pair(pid, -1, -1)
             except curses.error: pass
         return
     pairs = {P_BASE: (th["fg"], -1), P_BAR: (th["bar_fg"], th["bar_bg"]),
              P_SEL: (th["fg"], th["sel_bg"]), P_DIM: (th["dim"], -1),
-             P_RUN: (th["run"], -1), P_BGM: (th["bgm"], -1), P_JOB: (th["job"], -1)}
+             P_RUN: (th["run"], -1), P_BGM: (th["bgm"], -1), P_JOB: (th["job"], -1),
+             P_HEAD: (th["bar_bg"], -1)}      # 表頭用強調色當前景，確保各主題都清楚
     try:
         for pid, (f, b) in pairs.items():
             curses.init_pair(pid, f, b)
@@ -387,7 +388,7 @@ def load_theme():
             return v
     except Exception:
         pass
-    return "default"
+    return "solarized-light"
 
 
 def save_theme(v):
@@ -1143,7 +1144,9 @@ class UI:
                 hdr = "  " + hdr
         else:
             hdr = "   " + fit(t("c_kind"), 6) + fit(t("c_id"), 12) + fit(t("c_why"), 46)
-        self.put(1, 0, hdr, cp(P_DIM) | curses.A_DIM | curses.A_UNDERLINE)
+        # 表頭：用強調色 + 粗體 + 底線。先前是 dim 色再疊 A_DIM，暗上加暗導致難讀。
+        self.put(1, 0, hdr, cp(P_HEAD) | curses.A_BOLD | curses.A_UNDERLINE
+                 | (curses.A_DIM if not _COLOR_OK else 0))
 
         # 內容
         for i, ent in enumerate(entries[self.top:self.top + body]):

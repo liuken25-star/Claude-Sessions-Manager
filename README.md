@@ -64,11 +64,12 @@ cd Claude-Sessions-Manager
 
 ## 主題
 
-內建 8 種常見終端機配色，預設 `default`＝**完全不上色**，讓終端機自己的背景與主題透出來。
+內建 8 種常見終端機配色，**預設 `solarized-light`**。若想完全不上色、讓終端機自己的配色透出來，選 `default`。
 
 | 主題 | |
 |---|---|
-| `default` | 透明（用你終端機的配色） |
+| `solarized-light` | **預設** |
+| `default` | 透明（完全不上色，用你終端機的配色） |
 | `solarized-dark` / `solarized-light` | Solarized |
 | `gruvbox` · `nord` · `dracula` · `one-dark` · `monokai` | 常見深色主題 |
 
