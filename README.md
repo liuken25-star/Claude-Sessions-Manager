@@ -256,10 +256,10 @@ Live checks (dispatches a throwaway background task, cleaned up afterwards)
   ✓ claude stop ends the process, keeps the job    job kept, pid gone
   ✓ claude rm removes the job, keeps the conversation   job gone, conversation intact
 
-Claude Code 2.1.234   27 passed   0 failed   0 skipped
+Claude Code 2.1.234   28 passed   0 failed   0 skipped
 ```
 
-- **23 static checks**: read-only plus help-text comparison; no quota spent, nothing written
+- **24 static checks**: read-only plus help-text comparison; no quota spent, nothing written
 - **4 live checks** (`--live`): dispatch a throwaway background task to verify the job
   lifecycle, cleaned up when done
 - Every failure states **which feature it breaks**, pointing straight at what to fix
@@ -267,8 +267,10 @@ Claude Code 2.1.234   27 passed   0 failed   0 skipped
   **`--list` column alignment in all three languages**, **TUI column alignment**,
   **group-header field boundaries**, and **leftover-view kind column not gluing** (the last
   three intercept `put()`, so no pty or terminal emulator is involved)
-- One string-key assertion: **every key `t()` uses exists** — keys are strings, not names,
-  so the undefined-name scan cannot see them
+- Two static-scan assertions: **every key `t()` uses exists** (keys are strings, not names,
+  so the undefined-name scan cannot see them) and **every label fits its column in all three
+  languages** (scans the whole file for `fit(t(...), N)`, so new labels are covered
+  automatically; a width it cannot resolve is reported, never skipped)
 - Each run appends the Claude Code version and per-check results to
   `test-compat-history.jsonl`, then compares against the last *different* version and lists
   only the checks whose status changed

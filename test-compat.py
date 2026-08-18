@@ -331,6 +331,40 @@ def t_str_keys():
     return PASS, f"{len(used)} 個鍵全部存在（STR 共 {len(m.STR)} 個）"
 
 
+@check("標籤在三語都放得下欄寬（全檔靜態掃描）", "某個標籤在某語言被截成「最初の prom…」")
+def t_label_widths():
+    """全檔掃 `fit(t("key"), N)` / `rfit(...)`，斷言三語的顯示寬度都 ≤ N。
+
+    比「逐個面板建 UI 去驗」可靠：面板每多一個就要記得補一種情境，
+    而「忘了補」本身不會有人喊。靜態掃描則是**新增標籤自動納入**。
+    這道檢查是外部驗收者提的，因為前一版的面板斷言剛好漏掉標籤最長的那個面板。
+    """
+    m = load_tool()
+    src = (HERE / "claude-sessions.py").read_text(encoding="utf-8")
+    hits = re.findall(r"\br?fit\(\s*t\(\s*[\"']([a-z_0-9]+)[\"']\s*\)\s*,\s*([A-Za-z_0-9]+)\s*\)", src)
+    if not hits:
+        return FAIL, "掃不到任何 fit(t(...), N) —— 正規式與程式碼對不上了"
+    bad = []
+    for key, width in hits:
+        # 寬度可能是字面數字或模組常數。解析不到就**報出來**，不能靜默跳過——
+        # 靜默跳過的話，把欄寬換成區域變數就能讓這道檢查悄悄失效。
+        if width.isdigit():
+            n = int(width)
+        elif isinstance(getattr(m, width, None), int):
+            n = getattr(m, width)
+        else:
+            bad.append(f"{key}: 欄寬 {width} 解析不到，請改用模組常數"); continue
+        if key not in m.STR:
+            bad.append(f"{key}: STR 沒有這個鍵"); continue
+        for lang, text in zip(m.LANGS, m.STR[key]):
+            w = m.dwidth(text)
+            if w > n:
+                bad.append(f"{key}/{lang} 寬{w}>{n}「{text}」")
+    if bad:
+        return FAIL, "、".join(bad[:4])
+    return PASS, f"{len(set(k for k, _ in hits))} 個標籤 × 三語都放得下"
+
+
 @check("--list 三語欄位對齊（顯示寬度）", "表格右邊界參差，日文最明顯")
 def t_widths():
     """表頭、分隔線、每一資料列的『顯示寬度』必須完全相同。
@@ -552,12 +586,12 @@ def t_widths_orphan():
     return PASS, "zh / en / ja × 程序 / job 六種組合皆有分隔"
 
 
-@check("i 詳細面板（殘留兩型＋分組 project × 三語）", "按 i 沒反應或標籤被截斷")
+@check("i 詳細面板三情境都產得出來", "某個情境按 i 沒反應")
 def t_detail_orphan():
-    """殘留兩型與分組檢視的群組標題列，在三語下都要產得出面板、標籤不被截掉。
+    """殘留兩型與分組檢視的群組標題列，在三語下都要產得出面板。
 
-    標籤是 `fit(label, 12)` 排出來的，日文標籤最長——某個新標籤超過 12 欄時
-    會被截成「親プロセ…」，而中英文永遠看不到。
+    只驗「有沒有東西」；標籤放不放得下欄寬由 t_label_widths() 靜態掃描負責——
+    那道對全檔的 `fit(t(...), N)` 一次驗完，不必每加一個面板就補一種情境。
     """
     m = load_tool()
     fake = [{"type": "proc", "pid": 4242, "ppid": 1, "tty": "", "cmd": "claude --x", "why": "w"},
@@ -589,10 +623,6 @@ def t_detail_orphan():
             bad.append(f"{tag}:空面板")
             return
         made += 1
-        for line in ui.detail:
-            if "…" in line[:12]:
-                bad.append(f"{tag}:{line[:12]!r}")
-                return
 
     try:
         for lang in ("zh", "en", "ja"):
@@ -612,7 +642,7 @@ def t_detail_orphan():
     want = 6 + (3 if rows else 0)
     if made != want:
         return FAIL, f"斷言空轉：只產出 {made}/{want} 個面板"
-    return PASS, f"{want} 種組合皆有面板、標籤未被截斷"
+    return PASS, f"{want} 種組合皆有面板"
 
 
 @check("--restore 不接受會跑出回收桶的名稱", "還原會把家目錄的檔案搬進 ~/.claude")
@@ -797,7 +827,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_load):
         fn()
 
     if a.live:

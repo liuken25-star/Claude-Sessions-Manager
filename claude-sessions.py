@@ -55,6 +55,7 @@ DEFAULT_CLEANUP_DAYS = 30       # Claude Code 未設定時的預設保留天數
 # 畫面上非資料列的列數：標題列 + 欄位列 + 訊息列 + 兩列選單。
 # test-compat 的版面斷言會 import 這個常數來算資料列範圍——
 # 兩邊各寫一次的話，哪天頁尾行數變了斷言會靜默失準。
+LABEL_W = 13     # 詳情面板的標籤欄寬（日文最長：「最初の prompt」13 欄）
 CHROME_ROWS = 5
 
 LANGS = ("zh", "en", "ja")
@@ -1394,7 +1395,7 @@ class UI:
                 if (r["cwd"] or f"({r['proj'].name})") == cwd]
         if not rows:
             return
-        w, proj = 12, rows[0]["proj"]
+        proj = rows[0]["proj"]
         mem = proj / "memory"
         memsz = sum(f.stat().st_size for f in mem.rglob("*") if f.is_file()) if mem.is_dir() else 0
         days, _ = read_cleanup_days()
@@ -1402,17 +1403,17 @@ class UI:
         lo, hi = min(r["mtime"] for r in rows), max(r["mtime"] for r in rows)
         fmt = "%Y-%m-%d %H:%M"
         lines = [t("d_p_title"), "",
-                 f"{fit(t('d_cwd'), w)} {cwd}",
-                 f"{fit(t('d_dir'), w)} {proj}",
-                 f"{fit(t('d_nsess'), w)} {stat['n']}"
+                 f"{fit(t('d_cwd'), LABEL_W)} {cwd}",
+                 f"{fit(t('d_dir'), LABEL_W)} {proj}",
+                 f"{fit(t('d_nsess'), LABEL_W)} {stat['n']}"
                  + (f"　·　{t('d_running')} {stat['live']}" if stat["live"] else ""),
-                 f"{fit(t('d_size'), w)} {stat['size'] // 1024} KB",
-                 f"{fit(t('d_mem'), w)} " + (f"{memsz // 1024} KB" if memsz else t("d_none")),
-                 f"{fit(t('d_conf'), w)} "
+                 f"{fit(t('d_size'), LABEL_W)} {stat['size'] // 1024} KB",
+                 f"{fit(t('d_mem'), LABEL_W)} " + (f"{memsz // 1024} KB" if memsz else t("d_none")),
+                 f"{fit(t('d_conf'), LABEL_W)} "
                  + (t("d_conf_y") if cwd in project_cwds().values() else t("d_none")),
-                 f"{fit(t('d_span'), w)} {time.strftime(fmt, time.localtime(lo))}"
+                 f"{fit(t('d_span'), LABEL_W)} {time.strftime(fmt, time.localtime(lo))}"
                  f"  →  {time.strftime(fmt, time.localtime(hi))}",
-                 f"{fit(t('d_autodel'), w)}{t('t_ret', d=days, tag='').strip()}"
+                 f"{fit(t('d_autodel'), LABEL_W)}{t('t_ret', d=days, tag='').strip()}"
                  + (t("sep") + t("d_soon_n", n=len(soon)) if soon else ""),
                  "", t("d_slist")]
         for r in sorted(rows, key=lambda x: x["mtime"], reverse=True)[:10]:
@@ -1429,27 +1430,26 @@ class UI:
         it = self.current()
         if not it:
             return
-        w = 12
         kind = it.get("type")
         if kind == "job":
             lines = [t("d_o_job"), "",
-                     f"{fit(t('d_jobid'), w)} {it['job']}",
-                     f"{fit(t('d_state'), w)} {it['state']}"
+                     f"{fit(t('d_jobid'), LABEL_W)} {it['job']}",
+                     f"{fit(t('d_state'), LABEL_W)} {it['state']}"
                      + (f"  ·  {it['detail']}" if it.get("detail") else ""),
-                     f"{fit(t('d_sid'), w)} {it.get('sessionId') or t('d_none')}",
-                     f"{fit(t('d_created'), w)} {(it.get('createdAt') or '')[:19].replace('T', ' ') or '-'}",
-                     f"{fit(t('d_size'), w)} {it['size']} bytes",
-                     f"{fit(t('d_wt'), w)} {it.get('worktree') or t('d_none')}",
-                     f"{fit(t('d_intent'), w)} {(it.get('intent') or '-')[:56]}",
-                     f"{fit(t('d_dir'), w)} {it.get('path') or '-'}",
-                     "", f"{fit(t('d_why'), w)} {it['why']}",
+                     f"{fit(t('d_sid'), LABEL_W)} {it.get('sessionId') or t('d_none')}",
+                     f"{fit(t('d_created'), LABEL_W)} {(it.get('createdAt') or '')[:19].replace('T', ' ') or '-'}",
+                     f"{fit(t('d_size'), LABEL_W)} {it['size']} bytes",
+                     f"{fit(t('d_wt'), LABEL_W)} {it.get('worktree') or t('d_none')}",
+                     f"{fit(t('d_intent'), LABEL_W)} {(it.get('intent') or '-')[:56]}",
+                     f"{fit(t('d_dir'), LABEL_W)} {it.get('path') or '-'}",
+                     "", f"{fit(t('d_why'), LABEL_W)} {it['why']}",
                      "", t("d_pressr")]
         else:
             lines = [t("d_o_proc"), "",
-                     f"{fit(t('d_pid'), w)} {it['pid']}",
-                     f"{fit(t('d_ppid'), w)} {it['ppid']}",
-                     f"{fit(t('d_tty'), w)} {it['tty'] or '-'}",
-                     "", f"{fit(t('d_why'), w)} {it['why']}",
+                     f"{fit(t('d_pid'), LABEL_W)} {it['pid']}",
+                     f"{fit(t('d_ppid'), LABEL_W)} {it['ppid']}",
+                     f"{fit(t('d_tty'), LABEL_W)} {it['tty'] or '-'}",
+                     "", f"{fit(t('d_why'), LABEL_W)} {it['why']}",
                      "", t("d_cmd")] + ["  " + l for l in dwrap(it["cmd"], 76)]
             lines += ["", t("d_pressk")]
         self.detail = lines + ["", t("d_close")]
@@ -1468,36 +1468,36 @@ class UI:
         tgt = delete_targets(r, self.rows)
         hh = history_hits(r["uuid"])
         lines = [
-            f"{fit(t('d_uuid'), 12)} {r['uuid']}",
-            f"{fit(t('d_name'), 12)} {display_name(r)}" + (t("d_byuser") if r["custom"] else t("d_byai")),
-            f"{fit(t('d_cwd'), 12)} {r['cwd'] or '-'}",
-            f"{fit(t('d_proj'), 12)} {r['proj'].name}",
-            f"{fit(t('d_branch'), 12)} {r['branch'] or '-'} / {r['ver'] or '-'}",
-            f"{fit(t('d_entry'), 12)} {r['entry'] or '-'}" + (t("d_bg") if r["kind"] == "bg" else ""),
-            f"{fit(t('d_sizemsg'), 12)} {r['size']//1024} KB / {r['msgs'] or '-'} {t('d_msgs_u')}",
-            f"{fit(t('d_last'), 12)} {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['mtime']))}",
-            f"{fit(t('d_autodel'), 12)} {_retention_line(r)}",
-            (f"{fit(t('d_running'), 12)} pid {r['pid']} ({r['status']}) {r['runname']}"
-             if r["pid"] else f"{fit(t('d_running'), 12)} {t('d_no')}"),
+            f"{fit(t('d_uuid'), LABEL_W)} {r['uuid']}",
+            f"{fit(t('d_name'), LABEL_W)} {display_name(r)}" + (t("d_byuser") if r["custom"] else t("d_byai")),
+            f"{fit(t('d_cwd'), LABEL_W)} {r['cwd'] or '-'}",
+            f"{fit(t('d_proj'), LABEL_W)} {r['proj'].name}",
+            f"{fit(t('d_branch'), LABEL_W)} {r['branch'] or '-'} / {r['ver'] or '-'}",
+            f"{fit(t('d_entry'), LABEL_W)} {r['entry'] or '-'}" + (t("d_bg") if r["kind"] == "bg" else ""),
+            f"{fit(t('d_sizemsg'), LABEL_W)} {r['size']//1024} KB / {r['msgs'] or '-'} {t('d_msgs_u')}",
+            f"{fit(t('d_last'), LABEL_W)} {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['mtime']))}",
+            f"{fit(t('d_autodel'), LABEL_W)} {_retention_line(r)}",
+            (f"{fit(t('d_running'), LABEL_W)} pid {r['pid']} ({r['status']}) {r['runname']}"
+             if r["pid"] else f"{fit(t('d_running'), LABEL_W)} {t('d_no')}"),
             "",
-            f"{fit(t('d_first'), 12)} {r['first'][:60] or '-'}",
-            f"{fit(t('d_lastp'), 12)} {(r['last'] or '')[:60] or '-'}",
+            f"{fit(t('d_first'), LABEL_W)} {r['first'][:60] or '-'}",
+            f"{fit(t('d_lastp'), LABEL_W)} {(r['last'] or '')[:60] or '-'}",
             "",
             t("d_willdel", n=len(tgt)) + (t("d_hist", n=hh) if hh else ""),
         ] + [f"   {x}" for x in tgt[:8]]
         j = r.get("job")
         if j:
             lines += ["", t("d_jobsec"),
-                      f"{fit(t('d_jobid'), 12)} {j['job']}",
-                      f"{fit(t('d_state'), 12)} {j['state']}" + (f"  ·  {j['detail']}" if j["detail"] else ""),
-                      f"{fit(t('d_created'), 12)} {j['createdAt'][:19].replace('T', ' ')}",
-                      f"{fit(t('d_size'), 12)} {j['size']} bytes",
-                      f"{fit(t('d_wt'), 12)} {j['worktree'] or t('d_none')}"
+                      f"{fit(t('d_jobid'), LABEL_W)} {j['job']}",
+                      f"{fit(t('d_state'), LABEL_W)} {j['state']}" + (f"  ·  {j['detail']}" if j["detail"] else ""),
+                      f"{fit(t('d_created'), LABEL_W)} {j['createdAt'][:19].replace('T', ' ')}",
+                      f"{fit(t('d_size'), LABEL_W)} {j['size']} bytes",
+                      f"{fit(t('d_wt'), LABEL_W)} {j['worktree'] or t('d_none')}"
                       + (t("d_wtwarn") if j["worktree"] else ""),
-                      f"{fit(t('d_intent'), 12)} {(j['intent'] or '-')[:56]}",
+                      f"{fit(t('d_intent'), LABEL_W)} {(j['intent'] or '-')[:56]}",
                       t("d_pressr")]
         else:
-            lines += ["", f"{fit(t('d_jobid'), 12)} {t('d_none')}"]
+            lines += ["", f"{fit(t('d_jobid'), LABEL_W)} {t('d_none')}"]
         lines.append("")
         lines.append(t("d_close"))
         self.detail = lines
