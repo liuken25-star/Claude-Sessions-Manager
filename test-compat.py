@@ -531,6 +531,87 @@ def t_widths_orphan():
     return PASS, "zh / en / ja × 程序 / job / project 九種組合皆有分隔"
 
 
+@check("P 清 project 的兩段確認", "最危險的動作可能一按就執行")
+def t_purge_gate():
+    """按一次 P 只能跳確認、不能刪東西；按第二次才動手；有 session 在跑就拒絕。
+
+    這是全工具最危險的動作（連同整個 project 的對話一起刪），所以把「第一次按下去
+    什麼都沒發生」這件事寫成斷言，而不是靠讀程式碼確認。
+
+    三個破壞性函式全部換成記錄器，所以這道檢查不會碰到任何真實資料。
+    """
+    m = load_tool()
+    rows = m.load()
+    if not rows:
+        return SKIP, "本機無 session"
+
+    base = rows[0]
+    grp = "/tmp/purge-gate-probe"
+    fake = []
+    for i in range(3):
+        r = dict(base); r["cwd"] = grp; r["pid"] = 0
+        r["uuid"] = f"{i:08d}-0000-0000-0000-000000000000"
+        fake.append(r)
+
+    class FakeScr:
+        def getmaxyx(self): return (44, 118)
+        def erase(self): pass
+        def refresh(self): pass
+
+    def build(rows_):
+        ui = m.UI.__new__(m.UI)
+        ui.s = FakeScr(); ui.rows = rows_; ui.orph = []; ui.mode = "sessions"
+        ui.top = 0; ui.query = ""; ui.searching = False; ui.editing_days = False
+        ui.daybuf = ""; ui.msg = ""; ui.detail = None
+        ui.pending_delete = ui.pending_kill = ui.pending_rm = None
+        ui.pending_purge = None; ui.picked = set()
+        ui.grouped = True; ui.collapsed = set()
+        ui.refresh_data = lambda: None
+        d = ui.display()
+        ui.sel = next((i for i, e in enumerate(d)
+                       if e[0] == "header" and e[1] == grp), -1)
+        return ui
+
+    calls = []
+    orig = (m.delete_many, m.purge_project, m.trash_dir, m.purge_plan)
+    m.trash_dir = lambda: pathlib.Path("/tmp/purge-gate-probe-trash")
+    m.delete_many = lambda rs, others=None, dest=None: (
+        calls.append(("delete", len(rs))), (len(rs), 0, 0, [], []))[1]
+    m.purge_project = lambda item, dest: (calls.append(("purge", item["cwd"])), (True, "ok"))[1]
+    m.purge_plan = lambda cwd: ["(plan)"]
+    try:
+        ui = build(fake)
+        if ui.sel < 0:
+            return FAIL, "合成的群組沒有出現在分組檢視裡"
+        ui.act_purge_group()                       # 第一次
+        if calls:
+            return FAIL, f"第一次按 P 就動手了：{calls}"
+        if not ui.detail or not ui.pending_purge:
+            return FAIL, "第一次按 P 沒有跳出確認畫面"
+        body = "\n".join(ui.detail)
+        missing = [r["uuid"][:8] for r in fake if m.display_name(r) not in body]
+        if len(missing) == len(fake):
+            return FAIL, "確認畫面沒有列出任何 session 名稱（只顯示數量曾害人刪錯）"
+
+        ui.act_purge_group()                       # 第二次
+        kinds = [c[0] for c in calls]
+        if kinds != ["delete", "purge"]:
+            return FAIL, f"第二次按 P 的動作順序不對：{kinds}"
+        if ui.pending_purge is not None:
+            return FAIL, "執行後沒有清掉 pending 狀態"
+
+        calls.clear()                              # 有 session 在跑就該拒絕
+        live = [dict(r) for r in fake]
+        live[1]["pid"] = 99999
+        ui2 = build(live)
+        ui2.act_purge_group()
+        if calls or ui2.detail:
+            return FAIL, "有 session 執行中卻沒有擋下來"
+    finally:
+        m.delete_many, m.purge_project, m.trash_dir, m.purge_plan = orig
+    return PASS, "一按只確認、二按才執行、執行中則拒絕"
+
+
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
 def t_load():
     m = load_tool()
@@ -688,7 +769,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_purge_gate, t_load):
         fn()
 
     if a.live:

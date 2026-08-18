@@ -104,9 +104,11 @@ STR = {
              "{n} leftover ({p} proc · {j} job · {e} empty project)",
              "残留 {n} 件（プロセス {p}・job {j}・空 project {e}）"),
  # ── 選單 ──
- "menu1":   ("Enter 開啟   n 新開   N 新開(不留)   i 詳情   Space 選取   a 全選",
-             "Enter open   n new   N new(no save)   i info   Space select   a all",
-             "Enter 開く   n 新規   N 新規(保存なし)   i 詳細   Space 選択   a 全選択"),
+ # P 放第一列而非跟 d/K/R 同列：第二列已經 85～89 欄寬，再加會把右側的鍵
+ # 擠出 100 欄以外，窄終端機就看不到了。
+ "menu1":   ("Enter 開啟   n 新開   N 新開(不留)   i 詳情   Space 選取   a 全選   P 清 project",
+             "Enter open   n new   N new(no save)   i info   Space select   a all   P purge project",
+             "Enter 開く   n 新規   N 新規(保存なし)   i 詳細   Space 選択   a 全選択   P project 削除"),
  "menu2":   ("Tab 分組    / 搜尋   d 刪除     K 停止   R 清 job   o 殘留   L 語言   T 主題   q 離開",
              "Tab group  / search  d delete   K stop   R clean job  o leftover  L lang  T theme  q quit",
              "Tab グループ / 検索   d 削除     K 停止   R job 整理  o 残留   L 言語   T テーマ  q 終了"),
@@ -213,6 +215,43 @@ STR = {
                "project {p} を削除しました（バックアップ：{b}）"),
  "p_fail":   ("claude project purge 失敗：{e}", "claude project purge failed: {e}",
                "claude project purge 失敗：{e}"),
+ "pg_title": ("⚠⚠ 即將清除整個 project —— 底下所有對話都會被刪掉",
+               "⚠⚠ About to purge an entire project — every conversation in it will be deleted",
+               "⚠⚠ project 全体を削除します —— 中の会話はすべて消えます"),
+ "pg_n":     ("{n} 個 session 的對話：", "{n} session(s):", "{n} 件の session："),
+ "pg_more":  ("  …還有 {n} 條", "  …and {n} more", "  …他 {n} 件"),
+ "pg_also":  ("一併刪除：memory/（project 層記憶）、~/.claude.json 的條目"
+              "（信任狀態與 allowedTools 下次要重答）",
+               "Also deleted: memory/ (project-level memory) and the ~/.claude.json entry "
+               "(trust state and allowedTools must be answered again)",
+               "同時に削除：memory/（project 層メモリ）、~/.claude.json の項目"
+               "（信頼と allowedTools は再回答が必要）"),
+ "pg_backup":("對話與目錄會先備份進回收桶；~/.claude.json 的條目不備份"
+              "（可能含 MCP 的 env 機密）",
+               "Conversations and the directory are backed up to trash first; the "
+               "~/.claude.json entry is not (it can hold MCP env secrets)",
+               "会話とディレクトリはゴミ箱へ退避；~/.claude.json の項目は退避しません"
+               "（MCP の env 機密を含む可能性）"),
+ "pg_plan":  ("官方 purge 的計畫（原文）：", "Official purge plan (verbatim):",
+               "公式 purge のプラン（原文）："),
+ "pg_press": ("確定請再按一次 P —— 按其他任意鍵取消",
+               "Press P again to confirm — any other key cancels",
+               "確定するにはもう一度 P —— 他のキーでキャンセル"),
+ "pg_ask":   ("⚠ 看清楚上面那份清單，確定要清掉整個 project 就再按一次 P",
+               "⚠ Read the list above; press P again to purge the whole project",
+               "⚠ 上のリストを確認し、もう一度 P で project 全体を削除"),
+ "pg_notgrp":("請先按 Tab 進分組檢視，再把游標移到群組標題列上",
+               "Press Tab for grouped view, then put the cursor on a group header",
+               "Tab でグループ表示にし、グループ見出し行にカーソルを合わせてください"),
+ "pg_run":   ("⚠ 這組有 {n} 個 session 執行中 —— 請先按 K 停止",
+               "⚠ {n} session(s) in this group are running — press K to stop them first",
+               "⚠ このグループで {n} 件が実行中 —— まず K で停止してください"),
+ "pg_nocwd": ("⛔ 這組沒有可用的 cwd（transcript 未記錄），purge 需要原始路徑",
+               "⛔ This group has no usable cwd (not recorded in the transcript); purge needs a path",
+               "⛔ このグループに使える cwd がありません（transcript 未記録）"),
+ "pg_done":  ("已清除 project {p}：{n} 個 session、{r} 個路徑（備份在 {b}）",
+               "Purged project {p}: {n} session(s), {r} path(s) (backup in {b})",
+               "project {p} を削除：session {n} 件、パス {r} 件（バックアップ：{b}）"),
  "why_nosid":("state.json 缺少 sessionId", "state.json has no sessionId", "state.json に sessionId がありません"),
  "why_gone": ("對應的 session 已不存在（{u}）", "its session no longer exists ({u})", "対応する session が存在しません（{u}）"),
  "why_init": ("ppid=1（已被 init 收養）", "ppid=1 (reparented to init)", "ppid=1（init に引き取られた）"),
@@ -548,6 +587,29 @@ def dwidth(s):
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
 
 
+def dwrap(text, width):
+    """按顯示寬度換行（不是 len）。給覆蓋層裡的長句用——直接塞會被 fit() 截掉尾巴，
+    而那些句子正是在講「會刪掉什麼」，截不得。"""
+    out, line = [], ""
+    for word in text.split(" "):
+        cand = f"{line} {word}".strip()
+        if line and dwidth(cand) > width:
+            out.append(line)
+            line = word
+        else:
+            line = cand
+    # 中日文沒有空白可切，逐字再切一次
+    fixed = []
+    for l in out + ([line] if line else []):
+        while dwidth(l) > width:
+            cut = len(l)
+            while cut and dwidth(l[:cut]) > width:
+                cut -= 1
+            fixed.append(l[:cut]); l = l[cut:]
+        fixed.append(l)
+    return fixed or [""]
+
+
 def rfit(s, width):
     """右對齊到指定「顯示寬度」。
 
@@ -787,6 +849,20 @@ def empty_projects():
     return out
 
 
+def purge_plan(cwd):
+    """`claude project purge --dry-run` 的原文輸出，逐行回傳。
+
+    確認畫面直接把它貼上去：要刪什麼由官方指令自己講最準，
+    我們轉述只會在它改版時變成過期的說法。
+    """
+    try:
+        r = subprocess.run(["claude", "project", "purge", "--dry-run", cwd],
+                           capture_output=True, text=True, timeout=60)
+        return [l for l in (r.stdout or r.stderr or "").splitlines() if l.strip()]
+    except Exception as e:
+        return [f"(dry-run failed: {e})"]
+
+
 def purge_project(item, dest):
     """交給官方的 `claude project purge -y <cwd>`。
 
@@ -979,13 +1055,13 @@ def history_apply(uuids, dest):
     return len(removed)
 
 
-def delete_many(targets, others=None):
+def delete_many(targets, others=None, dest=None):
     """刪除多個 session。執行中者略過而非中止整批。
 
     回傳 (成功筆數, 移除路徑數, history 行數, 略過的, 失敗的[(row, 例外)])
     """
     ok, removed, skipped, errors, done = 0, 0, [], [], []
-    dest, manifest = trash_dir(), []
+    dest, manifest = dest or trash_dir(), []
     for r in targets:
         if r.get("pid"):
             skipped.append(r)
@@ -1549,9 +1625,60 @@ class UI:
         self.msg = t("r_done", n=ok) + (t("r_fail", n=len(fail), e=fail[0]) if fail else "")
         self.refresh_data()
 
+    def act_purge_group(self):
+        """清空游標所在的整個 project —— **連同底下所有對話**。
+
+        這是全工具最危險的動作，所以確認流程比 `d` 更重：
+          · 有任何 session 執行中就拒絕
+          · 第一次按 P 跳出全螢幕清單（列出會被刪的 session 名稱），
+            並貼上官方 `purge --dry-run` 的原文
+          · 第二次按 P 才真的動手；按其他任意鍵取消
+        「只顯示數量」的確認曾經害人刪錯 12 條對話，所以這裡一定要列名字。
+
+        實際刪除分兩段：session 走本工具的 delete_many（完整清理 + 回收桶 +
+        manifest），project 層的條目與 memory/ 交給官方 purge。兩段共用同一個
+        回收桶目錄，還原時是一份完整的快照。
+        """
+        d = self.display()
+        if not (self.grouped and 0 <= self.sel < len(d) and d[self.sel][0] == "header"):
+            self.msg = t("pg_notgrp")
+            return
+        cwd = d[self.sel][1]
+        rows = [r for r in self.items()
+                if (r["cwd"] or f"({r['proj'].name})") == cwd]
+        if not cwd.startswith("/"):
+            self.msg = t("pg_nocwd")
+            return
+        live = [r for r in rows if r["pid"]]
+        if live:
+            self.msg = t("pg_run", n=len(live))
+            return
+
+        if self.pending_purge != cwd:
+            self.pending_purge = cwd
+            names = [f"  · {display_name(r)}" for r in rows[:10]]
+            if len(rows) > 10:
+                names.append(t("pg_more", n=len(rows) - 10))
+            self.detail = ([t("pg_title"), "", cwd, "",
+                            t("pg_n", n=len(rows))] + names
+                           + [""] + dwrap(t("pg_also"), 76) + dwrap(t("pg_backup"), 76)
+                           + ["", t("pg_plan")]
+                           + ["  " + l for l in purge_plan(cwd)]
+                           + ["", t("pg_press")])
+            self.msg = t("pg_ask")
+            return
+
+        self.pending_purge = None
+        dest = trash_dir()
+        ok, removed, hh, skipped, errors = delete_many(rows, self.rows, dest)
+        good, msg = purge_project({"cwd": cwd, "dir": str(rows[0]["proj"])}, dest)
+        self.msg = (t("pg_done", p=cwd, n=ok, r=removed, b=dest.name) if good else msg)
+        self.refresh_data()
+
     def act_purge(self):
         """清空一個已無 session 的 project——實際動作交給 `claude project purge`。"""
         if self.mode != "orphans":
+            self.act_purge_group()
             return
         it = self.current()
         if not it or it.get("type") != "project":
@@ -1663,7 +1790,9 @@ class UI:
 
             if self.detail:
                 self.detail = None
-                continue
+                if not (c == ord("P") and self.pending_purge):
+                    self.pending_purge = None   # 其他任意鍵＝取消
+                    continue
 
             if self.editing_days:
                 if c in (10, 13, curses.KEY_ENTER):
