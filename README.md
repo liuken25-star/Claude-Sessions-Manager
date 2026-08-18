@@ -133,6 +133,20 @@ TUI 裡按 **`T`** 循環切換並存檔（與 `L` 同一個設定檔）。
 | `▪` | 背景出身（transcript 裡 `sessionKind == "bg"`）——即使程序早已結束仍會顯示 |
 | `⚙` | 有 job（`~/.claude/jobs/<id>/`），按 `R` 可清除 |
 
+### 來源欄
+
+transcript 裡的 `entrypoint`，也就是這條對話是**從哪裡開的**：
+
+| 顯示 | 原值 | 意思 |
+|---|---|---|
+| `cli` | `cli` | 終端機直接跑 `claude` |
+| `vscode` | `claude-vscode` | VS Code extension |
+| `sdk` | `sdk-cli` | `claude -p`（headless）留下的 |
+| `-` | 無 | transcript 沒記（很舊的或特殊路徑） |
+| 其他 | 原樣截斷 | 未知的新值不會被硬塞進上面的分類 |
+
+完整原值在 `i` 的詳細面板裡。
+
 ## 刪除做了什麼
 
 只刪 `<uuid>.jsonl` 會留下孤兒。本工具清理所有以 sessionId 命名的位置（不存在者自動略過）：

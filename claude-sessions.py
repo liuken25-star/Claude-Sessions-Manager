@@ -72,6 +72,7 @@ STR = {
  "c_sess":  ("session", "session", "session"),
  "c_name":  ("名稱", "Name", "名前"),
  "c_proj":  ("project", "project", "project"),
+ "c_src":   ("來源", "Source", "ソース"),
  "c_size":  ("大小", "Size", "サイズ"),
  "c_msgs":  ("訊息", "Msgs", "件数"),
  "c_last":  ("最後活動", "Last seen", "最終活動"),
@@ -706,6 +707,17 @@ def _retention_line(r):
     return t("ret_left", n=left, d=days, tag=tag)
 
 
+# entrypoint 原值有的很長（claude-vscode），清單塞不下也沒必要塞：
+# 這裡只做「哪裡開的」這個區分，完整值在 `i` 的詳細面板裡。
+SRC_SHORT = {"cli": "cli", "sdk-cli": "sdk", "claude-vscode": "vscode"}
+
+
+def src_label(r):
+    """來源欄的短標籤。未知值原樣帶出（截斷），不硬塞進已知分類。"""
+    e = r.get("entry") or ""
+    return SRC_SHORT.get(e, e or "-")
+
+
 def display_name(s):
     """Claude 給的名稱：使用者命名 > AI 生成標題 > 首個 prompt。"""
     return s["custom"] or s["ai"] or (s["first"][:40] if s["first"] else t("notitle"))
@@ -1163,16 +1175,19 @@ def cli_list(rows, as_json=False):
                            for k, v in r.items() if k != "live"} for r in rows],
                          ensure_ascii=False, indent=2))
         return
-    # 欄寬：4 + 10 + (33+1) + 22 + 8 + 10 = 88，與下面的分隔線一致。
+    # 欄寬：4 + 10 + (33+1) + (22+1) + (7+1) + 8 + 10 = 97，與下面的分隔線一致。
     # 數值欄用 rfit() 右對齊（dwidth），不能用 :>N（那是 len）。
-    print(f"{fit('', 4)}{fit(t('c_sess'), 10)}{fit(t('c_name'), 33)} {fit(t('c_proj'), 22)}"
-          f"{rfit(t('c_size'), 8)}{rfit(t('c_last'), 10)}")
-    print("─" * 88)
+    # 每個 fit() 後面都跟一個無條件的空白：fit() 會回滿指定寬度，
+    # 欄位填滿時沒有分隔字元就會跟下一欄黏在一起（這個坑踩過七次）。
+    print(f"{fit('', 4)}{fit(t('c_sess'), 10)}{fit(t('c_name'), 33)} {fit(t('c_proj'), 22)} "
+          f"{fit(t('c_src'), 7)} {rfit(t('c_size'), 8)}{rfit(t('c_last'), 10)}")
+    print("─" * 97)
     for r in rows:
         mark = ("●" if r["pid"] else " ") + ("▪" if r["kind"] == "bg" else " ") \
                + ("⚙" if r.get("job") else " ")
         print(f"{fit(mark, 3)} {r['uuid'][:8]:<10}{fit(display_name(r), 33)} "
-              f"{fit(pathlib.Path(r['cwd']).name if r['cwd'] else r['proj'].name, 22)}"
+              f"{fit(pathlib.Path(r['cwd']).name if r['cwd'] else r['proj'].name, 22)} "
+              f"{fit(src_label(r), 7)} "
               f"{rfit(str(r['size'] // 1024) + 'K', 8)}{rfit(ago(r['mtime']), 10)}")
     days, explicit = read_cleanup_days()
     soon = [r for r in rows if days_left(r["mtime"], days) <= 7]
@@ -1377,6 +1392,7 @@ class UI:
         if self.mode == "sessions":
             hdr = ("    " + fit(t("c_sess"), 10) + fit(t("c_name"), 32)
                    + ("" if self.grouped else " " + fit(t("c_proj"), 19))
+                   + " " + fit(t("c_src"), 7) + " "
                    + rfit(t("c_size"), 8) + rfit(t("c_msgs"), 6) + rfit(t("c_last"), 10))
             if self.grouped:
                 hdr = "  " + hdr
@@ -1408,9 +1424,12 @@ class UI:
                 mark = ("●" if it["pid"] else " ") + ("▪" if it["kind"] == "bg" else " ") \
                        + ("⚙" if it.get("job") else " ")
                 tick = "✓" if it["uuid"] in self.picked else " "
+                # 尾巴那格空白併在 proj 裡：分組檢視沒有 project 欄，
+                # 分開寫會在分組時多補一格、與表頭差一欄
                 proj = "" if self.grouped else fit(
-                    pathlib.Path(it["cwd"]).name if it["cwd"] else it["proj"].name, 19)
+                    pathlib.Path(it["cwd"]).name if it["cwd"] else it["proj"].name, 19) + " "
                 line = (f"{tick}{mark} {indent}{it['uuid'][:8]:<10}{fit(display_name(it), 31)} {proj}"
+                        f"{fit(src_label(it), 7)} "
                         f"{rfit(str(it['size'] // 1024) + 'K', 8)}{rfit(it['msgs'] or '-', 6)}"
                         f"{rfit(ago(it['mtime']), 10)}")
             else:                                   # 殘留檢視

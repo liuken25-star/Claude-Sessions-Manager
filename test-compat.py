@@ -357,33 +357,41 @@ def t_widths_tui():
     # 假螢幕要高到容得下「全部」資料列，否則畫不下的列會被頁尾選單擠掉，
     # 而頁尾本來就不該與表格同寬 —— 那會變成「session 多的機器永遠紅、
     # 少的永遠綠」的環境相依誤報。高度足夠後，斷言也順便涵蓋所有列而非只有第一頁。
-    height = len(rows) + m.CHROME_ROWS + 1
+    # 分組檢視也要驗：那一路的 project 欄不存在，欄位分隔因此走不同的分支——
+    # 只驗平鋪等於放掉一半的版面。群組標題列本來就不同寬，另有專屬檢查，這裡跳過。
+    height = len(rows) * 2 + m.CHROME_ROWS + 1
 
     class FakeScr:
         def getmaxyx(self): return (height, 120)
         def erase(self): pass
         def refresh(self): pass
 
-    bad = []
-    for lang in ("zh", "en", "ja"):
+    bad, seen = [], 0
+    for lang, grouped in [(l, g) for l in ("zh", "en", "ja") for g in (False, True)]:
         m.LANG = lang
         ui = m.UI.__new__(m.UI)
         ui.s = FakeScr(); ui.rows = rows; ui.orph = []
         ui.mode = "sessions"; ui.sel = 0; ui.top = 0; ui.query = ""; ui.searching = False
         ui.editing_days = False; ui.daybuf = ""; ui.msg = ""; ui.detail = None
         ui.pending_delete = ui.pending_kill = ui.pending_rm = None
-        ui.picked = set(); ui.grouped = False; ui.collapsed = set()
+        ui.picked = set(); ui.grouped = grouped; ui.collapsed = set()
         drawn = {}
         ui.put = lambda y, x, txt, a=0: drawn.__setitem__(y, drawn.get(y, "") + txt)
         ui.draw()
         body = height - m.CHROME_ROWS            # 與 draw() 用同一個常數，不各寫一次
+        n = len(ui.display())
         widths = {m.dwidth(v) for y, v in drawn.items()
-                  if 1 <= y <= 1 + min(len(rows), body)}
+                  if 1 <= y <= 1 + min(n, body)
+                  and "▾" not in v and "▸" not in v}
+        seen += len(widths)
         if len(widths) != 1:
-            bad.append(f"{lang}:{sorted(widths)}")
+            bad.append(f"{lang}/{'grp' if grouped else 'flat'}:{sorted(widths)}")
     m.LANG = "zh"
-    return (PASS if not bad else FAIL), ("zh / en / ja 三語皆對齊（含欄位列）"
-                                         if not bad else "寬度不一致 " + "、".join(bad))
+    if bad:
+        return FAIL, "寬度不一致 " + "、".join(bad)
+    if seen != 6:
+        return FAIL, f"斷言空轉：三語 × 平鋪/分組只驗到 {seen}/6 種組合"
+    return PASS, "zh / en / ja × 平鋪 / 分組皆對齊（含欄位列）"
 
 
 @check("TUI 分組標題列欄位邊界（攔截 put）", "分組檢視欄位黏連或 KB 欄參差，跨群組比大小會變慢")
