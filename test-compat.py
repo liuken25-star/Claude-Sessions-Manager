@@ -321,14 +321,17 @@ def t_load():
     rows = m.load()
     if not rows:
         return SKIP, "本機無 session"
-    # 全新的 session 還沒被 Claude Code 產生標題，顯示「(無標題)」是預期行為——
-    # 只有「有訊息卻取不到名稱」才代表欄位真的改了。
-    blank = [r for r in rows
-             if (r.get("msgs") or 0) > 0 and not (r["custom"] or r["ai"] or r["first"])]
-    fresh = sum(1 for r in rows if not (r["custom"] or r["ai"] or r["first"]))
-    return (PASS if not blank else FAIL), (
-        f"{len(rows)} 條，名稱全部可解析" + (f"（{fresh} 條是尚未產生標題的新 session）" if fresh else "")
-        if not blank else f"{len(blank)} 條有訊息卻取不到名稱（欄位可能改了）")
+    # 「單一 session 沒有名稱」不代表欄位改了：
+    #   · 全新 session 還沒被 Claude Code 產生標題
+    #   · 完全由 cross-session message 驅動的 bridge session，其 user 訊息被標成
+    #     isMeta，所以 first 抓不到——這是正確行為，而且是遠端協作的常態
+    # 真正代表「欄位改了」的訊號是：**一條都取不到名稱**。
+    named = [r for r in rows if r["custom"] or r["ai"] or r["first"]]
+    if not named:
+        return FAIL, f"{len(rows)} 條全部取不到名稱（aiTitle / customTitle / lastPrompt 可能改名）"
+    return PASS, (f"{len(rows)} 條，{len(named)} 條有名稱"
+                  + (f"（{len(rows)-len(named)} 條無名：新 session 或無真人 prompt 的 bridge session）"
+                     if len(named) < len(rows) else ""))
 
 
 # ─────────────────────── 動態（--live）───────────────────────

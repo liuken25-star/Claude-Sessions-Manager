@@ -1252,33 +1252,33 @@ class UI:
         tgt = delete_targets(r, self.rows)
         hh = history_hits(r["uuid"])
         lines = [
-            f"{t('d_uuid'):<10} {r['uuid']}",
-            f"{t('d_name'):<10} {display_name(r)}" + (t("d_byuser") if r["custom"] else t("d_byai")),
-            f"{t('d_cwd'):<10} {r['cwd'] or '-'}",
-            f"{t('d_proj'):<10} {r['proj'].name}",
-            f"{t('d_branch'):<10} {r['branch'] or '-'} / {r['ver'] or '-'}",
-            f"{t('d_entry'):<10} {r['entry'] or '-'}" + (t("d_bg") if r["kind"] == "bg" else ""),
-            f"{t('d_sizemsg'):<10} {r['size']//1024} KB / {r['msgs'] or '-'} {t('d_msgs_u')}",
-            f"{t('d_last'):<10} {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['mtime']))}",
-            f"{t('d_autodel'):<10} {_retention_line(r)}",
-            (f"{t('d_running'):<10} pid {r['pid']} ({r['status']}) {r['runname']}"
-             if r["pid"] else f"{t('d_running'):<10} {t('d_no')}"),
+            f"{fit(t('d_uuid'), 10)} {r['uuid']}",
+            f"{fit(t('d_name'), 10)} {display_name(r)}" + (t("d_byuser") if r["custom"] else t("d_byai")),
+            f"{fit(t('d_cwd'), 10)} {r['cwd'] or '-'}",
+            f"{fit(t('d_proj'), 10)} {r['proj'].name}",
+            f"{fit(t('d_branch'), 10)} {r['branch'] or '-'} / {r['ver'] or '-'}",
+            f"{fit(t('d_entry'), 10)} {r['entry'] or '-'}" + (t("d_bg") if r["kind"] == "bg" else ""),
+            f"{fit(t('d_sizemsg'), 10)} {r['size']//1024} KB / {r['msgs'] or '-'} {t('d_msgs_u')}",
+            f"{fit(t('d_last'), 10)} {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['mtime']))}",
+            f"{fit(t('d_autodel'), 10)} {_retention_line(r)}",
+            (f"{fit(t('d_running'), 10)} pid {r['pid']} ({r['status']}) {r['runname']}"
+             if r["pid"] else f"{fit(t('d_running'), 10)} {t('d_no')}"),
             "",
-            f"{t('d_first'):<12} {r['first'][:60] or '-'}",
-            f"{t('d_lastp'):<12} {(r['last'] or '')[:60] or '-'}",
+            f"{fit(t('d_first'), 12)} {r['first'][:60] or '-'}",
+            f"{fit(t('d_lastp'), 12)} {(r['last'] or '')[:60] or '-'}",
             "",
             t("d_willdel", n=len(tgt)) + (t("d_hist", n=hh) if hh else ""),
         ] + [f"   {x}" for x in tgt[:8]]
         j = r.get("job")
         if j:
             lines += ["", t("d_jobsec"),
-                      f"{t('d_jobid'):<10} {j['job']}",
-                      f"{t('d_state'):<10} {j['state']}" + (f"  ·  {j['detail']}" if j["detail"] else ""),
-                      f"{t('d_created'):<10} {j['createdAt'][:19].replace('T', ' ')}",
-                      f"{t('d_size'):<10} {j['size']} bytes",
-                      f"{t('d_wt'):<10} {j['worktree'] or t('d_none')}"
+                      f"{fit(t('d_jobid'), 10)} {j['job']}",
+                      f"{fit(t('d_state'), 10)} {j['state']}" + (f"  ·  {j['detail']}" if j["detail"] else ""),
+                      f"{fit(t('d_created'), 10)} {j['createdAt'][:19].replace('T', ' ')}",
+                      f"{fit(t('d_size'), 10)} {j['size']} bytes",
+                      f"{fit(t('d_wt'), 10)} {j['worktree'] or t('d_none')}"
                       + (t("d_wtwarn") if j["worktree"] else ""),
-                      f"{t('d_intent'):<10} {(j['intent'] or '-')[:56]}",
+                      f"{fit(t('d_intent'), 10)} {(j['intent'] or '-')[:56]}",
                       t("d_pressr")]
         else:
             lines += ["", t("d_nojob2")]
