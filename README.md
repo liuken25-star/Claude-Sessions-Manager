@@ -234,6 +234,12 @@ Trash directories are never cleaned automatically — delete them yourself once 
 - A batch delete rewrites `history.jsonl` **once**; running sessions are skipped rather than aborting the batch
 - Plan files are deleted only when **no other session shares that slug** (fork and branch copy it)
 - Inherited runtime environment variables are cleared before spawning anything (see below)
+- `P` backs up **every directory the official `--dry-run` names**, and aborts if the plan
+  cannot be parsed — `purge` is recursive over the path, and backing up only "the one the
+  tool computed itself" once lost 55 conversations with no backup
+- `--restore` accepts only a **directory name** from the trash, never a path — `Path("/a/b")
+  / "/abs"` replaces the whole path, which once moved 235,000 files from a home directory
+  into `~/.claude`
 
 ### ⚠ A trap this happens to block
 
