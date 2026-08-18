@@ -315,6 +315,31 @@ def t_undefined():
     return PASS, "全檔無未定義名稱"
 
 
+@check("--list 三語欄位對齊（顯示寬度）", "表格右邊界參差，日文最明顯")
+def t_widths():
+    """表頭、分隔線、每一資料列的『顯示寬度』必須完全相同。
+
+    f-string 的 :>N / :<N 是按 len() 補的，CJK 是雙寬，所以 '3時間前'（len 4、
+    dwidth 7）在 :>10 下會多補 3 欄。中文碰巧每個相對時間都是兩個 CJK 字，
+    列與列之間看起來齊，只有日文會露餡——所以三種語言都要驗。
+    """
+    m = load_tool()
+    bad = []
+    for lang in ("zh", "en", "ja"):
+        r = subprocess.run([sys.executable, str(HERE / "claude-sessions.py"),
+                            "--lang", lang, "--list"],
+                           capture_output=True, text=True, timeout=60)
+        lines = (r.stdout or "").splitlines()
+        if len(lines) < 3:
+            return SKIP, "無足夠輸出可驗"
+        widths = {m.dwidth(lines[0]), m.dwidth(lines[1])}
+        widths |= {m.dwidth(l) for l in lines if re.search(r"\b[0-9a-f]{8}\b", l)}
+        if len(widths) != 1:
+            bad.append(f"{lang}:{sorted(widths)}")
+    return (PASS if not bad else FAIL), ("zh / en / ja 三語皆對齊" if not bad
+                                         else "寬度不一致 " + "、".join(bad))
+
+
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
 def t_load():
     m = load_tool()
@@ -472,7 +497,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_widths, t_load):
         fn()
 
     if a.live:

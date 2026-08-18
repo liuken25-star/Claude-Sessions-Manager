@@ -517,6 +517,20 @@ def dwidth(s):
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
 
 
+def rfit(s, width):
+    """右對齊到指定「顯示寬度」。
+
+    f-string 的 :>N 是按 len() 補的，而 CJK 是雙寬——'3時間前' len=4、dwidth=7，
+    :>10 會多補 3 欄。中文剛好每個相對時間都是兩個 CJK 字所以列與列碰巧齊，
+    日文的「10秒前」(6) 與「3時間前」(7) 一混就露餡。
+    """
+    s = str(s)
+    over = dwidth(s) - width
+    if over > 0:
+        s = fit(s, width).rstrip()
+    return " " * max(0, width - dwidth(s)) + s
+
+
 def fit(s, width):
     """截斷到指定顯示寬度並補滿空白；只有真正超長時才加省略號。"""
     if width <= 0:
@@ -963,15 +977,17 @@ def cli_list(rows, as_json=False):
                            for k, v in r.items() if k != "live"} for r in rows],
                          ensure_ascii=False, indent=2))
         return
+    # 欄寬：4 + 10 + (33+1) + 22 + 8 + 10 = 88，與下面的分隔線一致。
+    # 數值欄用 rfit() 右對齊（dwidth），不能用 :>N（那是 len）。
     print(f"{fit('', 4)}{fit(t('c_sess'), 10)}{fit(t('c_name'), 33)} {fit(t('c_proj'), 22)}"
-          f"{fit(t('c_size'), 8)}{fit(t('c_last'), 10)}")
+          f"{rfit(t('c_size'), 8)}{rfit(t('c_last'), 10)}")
     print("─" * 88)
     for r in rows:
         mark = ("●" if r["pid"] else " ") + ("▪" if r["kind"] == "bg" else " ") \
                + ("⚙" if r.get("job") else " ")
-        print(f"{mark:<3} {r['uuid'][:8]:<10}{fit(display_name(r), 34)}"
+        print(f"{fit(mark, 3)} {r['uuid'][:8]:<10}{fit(display_name(r), 33)} "
               f"{fit(pathlib.Path(r['cwd']).name if r['cwd'] else r['proj'].name, 22)}"
-              f"{r['size']//1024:>6}K{ago(r['mtime']):>10}")
+              f"{rfit(str(r['size'] // 1024) + 'K', 8)}{rfit(ago(r['mtime']), 10)}")
     days, explicit = read_cleanup_days()
     soon = [r for r in rows if days_left(r["mtime"], days) <= 7]
     print("\n" + t("sum", n=len(rows), p=len({r["cwd"] for r in rows}),
@@ -1164,7 +1180,7 @@ class UI:
         if self.mode == "sessions":
             hdr = ("    " + fit(t("c_sess"), 10) + fit(t("c_name"), 32)
                    + ("" if self.grouped else " " + fit(t("c_proj"), 19))
-                   + fit(t("c_size"), 9) + fit(t("c_msgs"), 6) + fit(t("c_last"), 10))
+                   + rfit(t("c_size"), 8) + rfit(t("c_msgs"), 6) + rfit(t("c_last"), 10))
             if self.grouped:
                 hdr = "  " + hdr
         else:
@@ -1197,7 +1213,8 @@ class UI:
                 proj = "" if self.grouped else fit(
                     pathlib.Path(it["cwd"]).name if it["cwd"] else it["proj"].name, 19)
                 line = (f"{tick}{mark} {indent}{it['uuid'][:8]:<10}{fit(display_name(it), 31)} {proj}"
-                        f"{it['size']//1024:>6}K  {it['msgs'] or '-':>4}  {ago(it['mtime']):>8}")
+                        f"{rfit(str(it['size'] // 1024) + 'K', 8)}{rfit(it['msgs'] or '-', 6)}"
+                        f"{rfit(ago(it['mtime']), 10)}")
             else:                                   # 殘留檢視
                 if it.get("type") == "job":
                     line = f"   {fit(t('k_job'),6)}{it['job']:<12}{fit(it['why'], 46)}"
@@ -1252,17 +1269,17 @@ class UI:
         tgt = delete_targets(r, self.rows)
         hh = history_hits(r["uuid"])
         lines = [
-            f"{fit(t('d_uuid'), 10)} {r['uuid']}",
-            f"{fit(t('d_name'), 10)} {display_name(r)}" + (t("d_byuser") if r["custom"] else t("d_byai")),
-            f"{fit(t('d_cwd'), 10)} {r['cwd'] or '-'}",
-            f"{fit(t('d_proj'), 10)} {r['proj'].name}",
-            f"{fit(t('d_branch'), 10)} {r['branch'] or '-'} / {r['ver'] or '-'}",
-            f"{fit(t('d_entry'), 10)} {r['entry'] or '-'}" + (t("d_bg") if r["kind"] == "bg" else ""),
-            f"{fit(t('d_sizemsg'), 10)} {r['size']//1024} KB / {r['msgs'] or '-'} {t('d_msgs_u')}",
-            f"{fit(t('d_last'), 10)} {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['mtime']))}",
-            f"{fit(t('d_autodel'), 10)} {_retention_line(r)}",
-            (f"{fit(t('d_running'), 10)} pid {r['pid']} ({r['status']}) {r['runname']}"
-             if r["pid"] else f"{fit(t('d_running'), 10)} {t('d_no')}"),
+            f"{fit(t('d_uuid'), 12)} {r['uuid']}",
+            f"{fit(t('d_name'), 12)} {display_name(r)}" + (t("d_byuser") if r["custom"] else t("d_byai")),
+            f"{fit(t('d_cwd'), 12)} {r['cwd'] or '-'}",
+            f"{fit(t('d_proj'), 12)} {r['proj'].name}",
+            f"{fit(t('d_branch'), 12)} {r['branch'] or '-'} / {r['ver'] or '-'}",
+            f"{fit(t('d_entry'), 12)} {r['entry'] or '-'}" + (t("d_bg") if r["kind"] == "bg" else ""),
+            f"{fit(t('d_sizemsg'), 12)} {r['size']//1024} KB / {r['msgs'] or '-'} {t('d_msgs_u')}",
+            f"{fit(t('d_last'), 12)} {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['mtime']))}",
+            f"{fit(t('d_autodel'), 12)} {_retention_line(r)}",
+            (f"{fit(t('d_running'), 12)} pid {r['pid']} ({r['status']}) {r['runname']}"
+             if r["pid"] else f"{fit(t('d_running'), 12)} {t('d_no')}"),
             "",
             f"{fit(t('d_first'), 12)} {r['first'][:60] or '-'}",
             f"{fit(t('d_lastp'), 12)} {(r['last'] or '')[:60] or '-'}",
@@ -1272,16 +1289,16 @@ class UI:
         j = r.get("job")
         if j:
             lines += ["", t("d_jobsec"),
-                      f"{fit(t('d_jobid'), 10)} {j['job']}",
-                      f"{fit(t('d_state'), 10)} {j['state']}" + (f"  ·  {j['detail']}" if j["detail"] else ""),
-                      f"{fit(t('d_created'), 10)} {j['createdAt'][:19].replace('T', ' ')}",
-                      f"{fit(t('d_size'), 10)} {j['size']} bytes",
-                      f"{fit(t('d_wt'), 10)} {j['worktree'] or t('d_none')}"
+                      f"{fit(t('d_jobid'), 12)} {j['job']}",
+                      f"{fit(t('d_state'), 12)} {j['state']}" + (f"  ·  {j['detail']}" if j["detail"] else ""),
+                      f"{fit(t('d_created'), 12)} {j['createdAt'][:19].replace('T', ' ')}",
+                      f"{fit(t('d_size'), 12)} {j['size']} bytes",
+                      f"{fit(t('d_wt'), 12)} {j['worktree'] or t('d_none')}"
                       + (t("d_wtwarn") if j["worktree"] else ""),
-                      f"{fit(t('d_intent'), 10)} {(j['intent'] or '-')[:56]}",
+                      f"{fit(t('d_intent'), 12)} {(j['intent'] or '-')[:56]}",
                       t("d_pressr")]
         else:
-            lines += ["", t("d_nojob2")]
+            lines += ["", f"{fit(t('d_jobid'), 12)} {t('d_none')}"]
         lines.append("")
         lines.append(t("d_close"))
         self.detail = lines
