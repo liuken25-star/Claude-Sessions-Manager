@@ -64,7 +64,7 @@ cd Claude-Sessions-Manager
 
 ## 主題
 
-內建 8 種常見終端機配色，**預設 `solarized-dark`**。若想完全不上色、讓終端機自己的配色透出來，選 `default`。
+內建 9 種配色，**預設 `solarized-dark`**。若想完全不上色、讓終端機自己的配色透出來，選 `default`。
 
 每個主題都自帶背景色——只給前景的話，淺色主題的深色文字套在深色終端機上會看不見。
 所有主題的「文字/底」「游標列」「表頭/底」三項對比都在 **2.5:1 以上**（依 xterm-256 索引實算亮度）。
@@ -74,6 +74,7 @@ cd Claude-Sessions-Manager
 | `solarized-dark` | **預設**（深色底） |
 | `solarized-light` | 同一組 Solarized 強調色，淺色底（給淺色終端機） |
 | `default` | 透明（完全不上色，用你終端機的配色） |
+| `ncurses` | ncurses 經典外觀（白字黑底 + 基本 8 色，16 色終端機即可） |
 | `solarized-dark` / `solarized-light` | Solarized |
 | `gruvbox` · `nord` · `dracula` · `one-dark` · `monokai` | 常見深色主題 |
 

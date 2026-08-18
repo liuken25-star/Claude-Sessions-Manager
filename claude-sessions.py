@@ -327,7 +327,10 @@ def t(key, **kw):
 # "default" 不指定任何顏色，完全用終端機自己的配色（透明）。
 # 終端機不足 256 色時自動退回不上色。
 THEMES = {
-    "default":         None,
+    "default":         None,          # 完全不上色，用終端機自己的配色
+    # ncurses 的經典外觀：白字黑底 + 基本 8 色。只用索引 0–7，8 色終端機也能跑。
+    "ncurses":         {"head": 6, "bg": 0,   "fg": 7,   "bar_fg": 0,  "bar_bg": 7,
+                        "sel_bg": 4, "dim": 8, "run": 2,  "bgm": 6,  "job": 3},
     "solarized-dark":  {"head": 33, "bg": 234, "fg": 250, "bar_fg": 234, "bar_bg": 33,  "sel_bg": 236,
                         "dim": 240, "run": 100, "bgm": 33,  "job": 136},
     "solarized-light": {"head": 25, "bg": 230, "fg": 23,  "bar_fg": 230, "bar_bg": 33,  "sel_bg": 254,
@@ -360,7 +363,8 @@ def init_theme():
     except curses.error:
         return
     th = THEMES.get(THEME)
-    if not th or curses.COLORS < 256:
+    need = max(v for v in th.values() if isinstance(v, int)) if th else 0
+    if not th or curses.COLORS <= need:      # 只在色數真的不夠時才退回
         for pid in (P_BAR, P_SEL, P_DIM, P_RUN, P_BGM, P_JOB, P_BASE, P_HEAD):
             try: curses.init_pair(pid, -1, -1)
             except curses.error: pass
