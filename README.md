@@ -14,7 +14,7 @@ stop, clean up, delete. Pure Python standard library (`curses`), **no dependenci
  ▾ /home/liuken/work/infra                       1 session(s)   117 KB
        452b14ce  Debug the CI failure            vscode      117K    55    3h ago
 
- Enter open   n new   N new(no save)   i info   Space select   a all   P purge project
+ Enter open   n new   N new(no save)   i info   Space select   a all
  Tab group  / search  d delete   K stop   R clean job  o leftover  L lang  T theme  q quit
 ```
 
@@ -108,7 +108,7 @@ Without a TTY (pipes, redirection) it falls back to `--list` automatically.
 | `j`/`k`, `↑`/`↓`, `PgUp`/`PgDn`, `g`/`G` | move |
 | `Enter` | **open in this terminal**: not running → `claude -r`, running in background → `claude attach`; returns to the list on exit |
 | `n` / `N` | new session in the selected session's directory / **new but with nothing recorded** |
-| `i` | details (every path deletion would touch, days until auto-delete, job info). Also works in the **leftover view** and on a **group header** — the panel matches the row type: process / job / empty project / whole project |
+| `i` | details (every path deletion would touch, days until auto-delete, job info). Also works in the **leftover view** and on a **group header** — the panel matches the row type: process / job / whole project |
 | `Space` / `a` | select / select all (`Space` on a group header takes the whole group) |
 | `Tab` / `←` `→` | grouped ⇄ flat view (**grouped by default**) / collapse and expand |
 | `/` | search names, UUIDs, cwd (CJK input works) |
@@ -116,7 +116,6 @@ Without a TTY (pipes, redirection) it falls back to `--list` automatically.
 | `d` | delete sessions (**press twice** to confirm, batches supported) |
 | `K` | stop: background goes through `claude stop` (conversation kept), interactive gets SIGTERM |
 | `R` | remove a job (`claude rm`, **press twice**, conversation untouched) |
-| `P` | **purge a whole project**: on a group header in the grouped view (every conversation in it included), or on an empty project in the leftover view. **Two-stage confirmation**, see below |
 | `y` | copy the UUID (OSC 52, reaches the local clipboard over SSH and tmux) |
 | `c` | change `cleanupPeriodDays` |
 | **`L`** | cycle the interface language (remembered) |
@@ -166,47 +165,25 @@ after the sessionId (missing ones are skipped silently):
 session should not quietly decide their fate. Deleting every session in a project therefore
 leaves an empty directory behind.
 
-That empty directory shows up in the **leftover view (`o`)**, where `P` clears it — the actual
-deletion is delegated to the official `claude project purge -y <cwd>`, because that command
-also handles the `~/.claude.json` entry and filters `history.jsonl`, and editing that file by
-hand is riskier than calling it. Same trade-off as `K` using `claude stop` and `R` using
-`claude rm`.
+### This tool does not delete at project granularity
 
-### ⚠️ `P` can also purge a project that still has conversations
+To clear a whole project — the empty directory, `memory/`, the `~/.claude.json` entry, and
+that project's prompts in `history.jsonl` — run the official command yourself:
 
-In the grouped view (`Tab`), putting the cursor on a **group header** and pressing `P` deletes
-**every conversation in that project**. It is the most destructive action in the tool, so the
-confirmation is heavier than `d`'s:
+```bash
+claude project purge --dry-run <cwd>   # see what would go
+claude project purge <cwd>
+```
 
-0. ⚠️ **The official `purge` is recursive over the path** — press it on `/Users/you` and
-   **every** project under your home directory goes. The confirmation lists those
-   collaterally affected projects separately, and the backup covers **every directory the
-   official `--dry-run` names**, not just the one you selected
-1. **Any running session refuses the whole operation** — including sessions in the
-   collaterally affected projects — stop it with `K` first
-2. The first `P` opens a full-screen list **naming every session that would be deleted**
-   (a count-only confirmation once led to twelve transcripts being deleted by mistake) and
-   pastes the **verbatim output** of `claude project purge --dry-run`, so what gets deleted is
-   stated by the official command rather than paraphrased
-3. **Only the second `P` acts**; any other key cancels
+⚠️ **`purge` is recursive over the path**: point it at `/Users/you` and **every** project
+under your home directory goes, and it has **no trash**. Read every `dir:` line in the
+`--dry-run` output first.
 
-The deletion runs in two stages sharing one trash directory: sessions go through this tool's
-full cleanup (trash and manifest included), while the project entry and `memory/` go to the
-official `purge`. Two stages because neither covers the other — `purge` does **not** touch
-`todos/`, `session-env/`, `jobs/` or `plans/`, so using it alone would orphan them.
-
-All three properties (first press only confirms, second press acts, a running session blocks
-it) are asserted automatically rather than verified by reading the code.
-
-⚠️ `purge` **has no trash and takes `memory/` with it**, so this tool copies the project
-directory and `history.jsonl` into its own trash before handing over. The `~/.claude.json`
-entry is deliberately **not** backed up: it can hold MCP `env` secrets, which should not be
-copied into another file. The cost is answering the trust dialog again next time.
-
-The directory name is **lossy** for non-alphanumerics (`/home/liuken/LiuKen/日文` →
-`-home-liuken-LiuKen---`) and `purge` needs the original path, so the path is recovered by
-re-encoding each `~/.claude.json` projects key and matching. On a collision or a miss the tool
-refuses to guess and prints the command for you to run yourself.
+This tool used to offer it (the `P` key). Its backup scope did not keep up with that
+recursion and it caused real data loss, so it was **removed entirely**. An action this
+irreversible, whose blast radius is hard to predict, is safer run as the official command
+with the user reading the plan than wrapped in an interface that looks safe. The leftover
+view no longer lists empty project directories either.
 
 ### Trash (deletions are reversible)
 
@@ -234,9 +211,8 @@ Trash directories are never cleaned automatically — delete them yourself once 
 - A batch delete rewrites `history.jsonl` **once**; running sessions are skipped rather than aborting the batch
 - Plan files are deleted only when **no other session shares that slug** (fork and branch copy it)
 - Inherited runtime environment variables are cleared before spawning anything (see below)
-- `P` backs up **every directory the official `--dry-run` names**, and aborts if the plan
-  cannot be parsed — `purge` is recursive over the path, and backing up only "the one the
-  tool computed itself" once lost 55 conversations with no backup
+- **No project-granularity deletion** — that is the official `purge`'s job, and it is
+  recursive over the path and has no trash
 - `--restore` accepts only a **directory name** from the trash, never a path — `Path("/a/b")
   / "/abs"` replaces the whole path, which once moved 235,000 files from a home directory
   into `~/.claude`
@@ -280,10 +256,10 @@ Live checks (dispatches a throwaway background task, cleaned up afterwards)
   ✓ claude stop ends the process, keeps the job    job kept, pid gone
   ✓ claude rm removes the job, keeps the conversation   job gone, conversation intact
 
-Claude Code 2.1.234   26 passed   0 failed   0 skipped
+Claude Code 2.1.234   27 passed   0 failed   0 skipped
 ```
 
-- **22 static checks**: read-only plus help-text comparison; no quota spent, nothing written
+- **23 static checks**: read-only plus help-text comparison; no quota spent, nothing written
 - **4 live checks** (`--live`): dispatch a throwaway background task to verify the job
   lifecycle, cleaned up when done
 - Every failure states **which feature it breaks**, pointing straight at what to fix
@@ -291,9 +267,8 @@ Claude Code 2.1.234   26 passed   0 failed   0 skipped
   **`--list` column alignment in all three languages**, **TUI column alignment**,
   **group-header field boundaries**, and **leftover-view kind column not gluing** (the last
   three intercept `put()`, so no pty or terminal emulator is involved)
-- One safety-gate assertion: **`P`'s two-stage confirmation** — the destructive functions are
-  swapped for recorders, verifying that the first press does nothing, that the confirmation
-  names the sessions, and that a running session blocks it
+- One string-key assertion: **every key `t()` uses exists** — keys are strings, not names,
+  so the undefined-name scan cannot see them
 - Each run appends the Claude Code version and per-check results to
   `test-compat-history.jsonl`, then compares against the last *different* version and lists
   only the checks whose status changed

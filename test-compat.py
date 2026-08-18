@@ -315,6 +315,22 @@ def t_undefined():
     return PASS, "全檔無未定義名稱"
 
 
+@check("t() 用到的字串鍵都存在", "介面在某條路徑上會 KeyError 崩潰")
+def t_str_keys():
+    """全檔掃 `t("key")`，每個鍵都必須在 STR 裡。
+
+    未定義名稱那道檢查抓不到這種——鍵是字串不是名稱。移除功能時順手刪掉
+    「看起來沒人用」的字串，結果有兩個還被別的面板用著，就是這樣冒出來的。
+    """
+    m = load_tool()
+    src = (HERE / "claude-sessions.py").read_text(encoding="utf-8")
+    used = set(re.findall(r'\bt\(\s*["\']([a-z_0-9]+)["\']', src))
+    missing = sorted(used - set(m.STR))
+    if missing:
+        return FAIL, "STR 缺少：" + "、".join(missing)
+    return PASS, f"{len(used)} 個鍵全部存在（STR 共 {len(m.STR)} 個）"
+
+
 @check("--list 三語欄位對齊（顯示寬度）", "表格右邊界參差，日文最明顯")
 def t_widths():
     """表頭、分隔線、每一資料列的『顯示寬度』必須完全相同。
@@ -484,20 +500,18 @@ def t_widths_group():
 
 @check("殘留檢視類型欄不黏連（攔截 put）", "殘留檢視的類型欄與下一欄黏在一起")
 def t_widths_orphan():
-    """殘留檢視三種列（程序／job／空 project）的類型欄後面必須有空白。
+    """殘留檢視兩種列（程序／job）的類型欄後面必須有空白。
 
     這一欄踩過同一個坑：日文的「プロセス」顯示寬度剛好等於欄寬，`fit()` 填滿之後
-    就跟 pid 黏在一起，而中英文因為字短永遠看不到。三種列各自不同寬，
+    就跟 pid 黏在一起，而中英文因為字短永遠看不到。兩種列各自不同寬，
     所以驗的一樣是欄位邊界而非總寬。
 
-    資料是合成的：本機不見得三種殘留都有，靠現場資料會讓這道檢查時綠時空轉。
+    資料是合成的：本機不見得兩種殘留都有，靠現場資料會讓這道檢查時綠時空轉。
     """
     m = load_tool()
     fake = [{"type": "proc", "pid": 4242, "tty": "", "cmd": "claude", "why": "x"},
-            {"type": "job", "job": "3cb79623", "state": "done", "size": 1, "why": "y"},
-            {"type": "project", "dir": "/x/-home-a", "cwd": "/home/a",
-             "mem": False, "size": 0, "why": "z"}]
-    keys = {"proc": "k_proc", "job": "k_job", "project": "k_proj"}
+            {"type": "job", "job": "3cb79623", "state": "done", "size": 1, "why": "y"}]
+    keys = {"proc": "k_proc", "job": "k_job"}
     height = len(fake) + m.CHROME_ROWS + 1
 
     class FakeScr:
@@ -513,7 +527,6 @@ def t_widths_orphan():
         ui.sel = 0; ui.top = 0; ui.query = ""; ui.searching = False
         ui.editing_days = False; ui.daybuf = ""; ui.msg = ""; ui.detail = None
         ui.pending_delete = ui.pending_kill = ui.pending_rm = None
-        ui.pending_purge = None
         ui.picked = set(); ui.grouped = False; ui.collapsed = set()
         drawn = {}
         ui.put = lambda y, x, txt, a=0: drawn.__setitem__(y, drawn.get(y, "") + txt)
@@ -534,95 +547,14 @@ def t_widths_orphan():
     m.LANG = "zh"
     if bad:
         return FAIL, "類型欄黏連 " + "、".join(bad[:3])
-    if len(seen) != 9:
-        return FAIL, f"斷言空轉：三語 × 三種列只畫到 {len(seen)}/9"
-    return PASS, "zh / en / ja × 程序 / job / project 九種組合皆有分隔"
+    if len(seen) != 6:
+        return FAIL, f"斷言空轉：三語 × 兩種列只畫到 {len(seen)}/6"
+    return PASS, "zh / en / ja × 程序 / job 六種組合皆有分隔"
 
 
-@check("P 清 project 的兩段確認", "最危險的動作可能一按就執行")
-def t_purge_gate():
-    """按一次 P 只能跳確認、不能刪東西；按第二次才動手；有 session 在跑就拒絕。
-
-    這是全工具最危險的動作（連同整個 project 的對話一起刪），所以把「第一次按下去
-    什麼都沒發生」這件事寫成斷言，而不是靠讀程式碼確認。
-
-    三個破壞性函式全部換成記錄器，所以這道檢查不會碰到任何真實資料。
-    """
-    m = load_tool()
-    rows = m.load()
-    if not rows:
-        return SKIP, "本機無 session"
-
-    base = rows[0]
-    grp = "/tmp/purge-gate-probe"
-    fake = []
-    for i in range(3):
-        r = dict(base); r["cwd"] = grp; r["pid"] = 0
-        r["uuid"] = f"{i:08d}-0000-0000-0000-000000000000"
-        fake.append(r)
-
-    class FakeScr:
-        def getmaxyx(self): return (44, 118)
-        def erase(self): pass
-        def refresh(self): pass
-
-    def build(rows_):
-        ui = m.UI.__new__(m.UI)
-        ui.s = FakeScr(); ui.rows = rows_; ui.orph = []; ui.mode = "sessions"
-        ui.top = 0; ui.query = ""; ui.searching = False; ui.editing_days = False
-        ui.daybuf = ""; ui.msg = ""; ui.detail = None
-        ui.pending_delete = ui.pending_kill = ui.pending_rm = None
-        ui.pending_purge = None; ui.picked = set()
-        ui.grouped = True; ui.collapsed = set()
-        ui.refresh_data = lambda: None
-        d = ui.display()
-        ui.sel = next((i for i, e in enumerate(d)
-                       if e[0] == "header" and e[1] == grp), -1)
-        return ui
-
-    calls = []
-    orig = (m.delete_many, m.purge_project, m.trash_dir, m.purge_plan)
-    m.trash_dir = lambda: pathlib.Path("/tmp/purge-gate-probe-trash")
-    m.delete_many = lambda rs, others=None, dest=None: (
-        calls.append(("delete", len(rs))), (len(rs), 0, 0, [], []))[1]
-    m.purge_project = lambda item, dest: (calls.append(("purge", item["cwd"])), (True, "ok"))[1]
-    m.purge_plan = lambda cwd: ["(plan)"]
-    try:
-        ui = build(fake)
-        if ui.sel < 0:
-            return FAIL, "合成的群組沒有出現在分組檢視裡"
-        ui.act_purge_group()                       # 第一次
-        if calls:
-            return FAIL, f"第一次按 P 就動手了：{calls}"
-        if not ui.detail or not ui.pending_purge:
-            return FAIL, "第一次按 P 沒有跳出確認畫面"
-        body = "\n".join(ui.detail)
-        missing = [r["uuid"][:8] for r in fake if m.display_name(r) not in body]
-        if len(missing) == len(fake):
-            return FAIL, "確認畫面沒有列出任何 session 名稱（只顯示數量曾害人刪錯）"
-
-        ui.act_purge_group()                       # 第二次
-        kinds = [c[0] for c in calls]
-        if kinds != ["delete", "purge"]:
-            return FAIL, f"第二次按 P 的動作順序不對：{kinds}"
-        if ui.pending_purge is not None:
-            return FAIL, "執行後沒有清掉 pending 狀態"
-
-        calls.clear()                              # 有 session 在跑就該拒絕
-        live = [dict(r) for r in fake]
-        live[1]["pid"] = 99999
-        ui2 = build(live)
-        ui2.act_purge_group()
-        if calls or ui2.detail:
-            return FAIL, "有 session 執行中卻沒有擋下來"
-    finally:
-        m.delete_many, m.purge_project, m.trash_dir, m.purge_plan = orig
-    return PASS, "一按只確認、二按才執行、執行中則拒絕"
-
-
-@check("i 詳細面板（殘留三型＋分組 project × 三語）", "按 i 沒反應或標籤被截斷")
+@check("i 詳細面板（殘留兩型＋分組 project × 三語）", "按 i 沒反應或標籤被截斷")
 def t_detail_orphan():
-    """殘留三型與分組檢視的群組標題列，在三語下都要產得出面板、標籤不被截掉。
+    """殘留兩型與分組檢視的群組標題列，在三語下都要產得出面板、標籤不被截掉。
 
     標籤是 `fit(label, 12)` 排出來的，日文標籤最長——某個新標籤超過 12 欄時
     會被截成「親プロセ…」，而中英文永遠看不到。
@@ -631,9 +563,7 @@ def t_detail_orphan():
     fake = [{"type": "proc", "pid": 4242, "ppid": 1, "tty": "", "cmd": "claude --x", "why": "w"},
             {"type": "job", "job": "3cb79623", "state": "done", "detail": "", "sessionId": "s",
              "createdAt": "2026-08-17T10:11:12Z", "size": 1, "worktree": "", "intent": "i",
-             "path": "/tmp/j", "why": "w"},
-            {"type": "project", "dir": "/tmp/p", "cwd": "/tmp/c", "mem": True,
-             "size": 0, "why": "w"}]
+             "path": "/tmp/j", "why": "w"}]
 
     class FakeScr:
         def getmaxyx(self): return (40, 120)
@@ -641,8 +571,7 @@ def t_detail_orphan():
         def refresh(self): pass
 
     rows = m.load()
-    orig, bad, made = m.purge_plan, [], 0
-    m.purge_plan = lambda cwd: ["(plan)"]
+    bad, made = [], 0
 
     def probe(tag, setup):
         """建 UI、按 i、檢查面板。回傳是否算一次有效產出。"""
@@ -677,11 +606,10 @@ def t_detail_orphan():
                                    if e[0] == "header"), 0)
                 probe(f"{lang}/group", on_header)
     finally:
-        m.purge_plan = orig
         m.LANG = "zh"
     if bad:
         return FAIL, "、".join(bad[:3])
-    want = 9 + (3 if rows else 0)
+    want = 6 + (3 if rows else 0)
     if made != want:
         return FAIL, f"斷言空轉：只產出 {made}/{want} 個面板"
     return PASS, f"{want} 種組合皆有面板、標籤未被截斷"
@@ -710,66 +638,6 @@ def t_restore_contained():
     if bad:
         return FAIL, "、".join(bad)
     return PASS, "絕對路徑、.. 與含分隔符的名稱都被擋下"
-
-
-@check("P 會備份官方計畫列出的每一個目錄", "巢狀 project 會被無備份地刪掉")
-def t_purge_backs_up_plan():
-    """`claude project purge <路徑>` 對路徑是**遞迴**的：給它家目錄，
-    底下每一個 project 都會被刪。所以備份必須以官方計畫為準，
-    不能只備份自己算得出來的那一個目錄。
-
-    這正是實際出事的形狀——使用者對家目錄按 P，26 個 session 的 project
-    被官方指令刪掉，而回收桶裡只有一個目錄。計畫早就列出來了，程式沒讀。
-    """
-    m = load_tool()
-    tmp = pathlib.Path(tempfile.mkdtemp())
-    keep = (m.CLAUDE, m.HIST, m.purge_plan, m.subprocess)
-    try:
-        for name in ("A", "B", "C"):
-            d = tmp / "projects" / name
-            d.mkdir(parents=True)
-            (d / f"{name}.jsonl").write_text("{}", encoding="utf-8")
-        m.CLAUDE = tmp
-        m.HIST = tmp / "history.jsonl"
-        m.HIST.write_text("", encoding="utf-8")
-        plan = [f"  dir:    {tmp/'projects'/n}" for n in ("A", "B", "C")]
-
-        calls = []
-
-        class FakeProc:
-            returncode, stdout, stderr = 0, "", ""
-
-        class FakeSub:
-            @staticmethod
-            def run(cmd, **kw):
-                calls.append(cmd)
-                return FakeProc()
-
-        # 1) 計畫列三個目錄 → 三個都要進回收桶
-        m.purge_plan = lambda cwd: plan
-        m.subprocess = FakeSub
-        dest = tmp / "trash"; dest.mkdir()
-        ok, msg = m.purge_project({"cwd": "/x", "dir": str(tmp/"projects"/"A")}, dest)
-        if not ok:
-            return FAIL, f"purge_project 失敗：{msg}"
-        missing = [n for n in ("A", "B", "C")
-                   if not (dest / "projects" / n / f"{n}.jsonl").exists()]
-        if missing:
-            return FAIL, f"計畫列了 A/B/C，回收桶卻沒有 {'/'.join(missing)}"
-        if not calls:
-            return FAIL, "沒有真的呼叫 claude project purge"
-
-        # 2) 讀不到計畫 → 中止，且不得呼叫 purge
-        calls.clear()
-        m.purge_plan = lambda cwd: []
-        dest2 = tmp / "trash2"; dest2.mkdir()
-        ok2, msg2 = m.purge_project({"cwd": "/x", "dir": str(tmp/"projects"/"A")}, dest2)
-        if ok2 or calls:
-            return FAIL, "計畫讀不到時仍然動手了"
-    finally:
-        m.CLAUDE, m.HIST, m.purge_plan, m.subprocess = keep
-        shutil.rmtree(tmp, ignore_errors=True)
-    return PASS, "三個目錄全部備份；讀不到計畫則中止"
 
 
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
@@ -929,7 +797,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_purge_gate, t_purge_backs_up_plan, t_restore_contained, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_load):
         fn()
 
     if a.live:
