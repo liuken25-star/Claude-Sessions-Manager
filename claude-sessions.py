@@ -1151,6 +1151,10 @@ class UI:
         self.s.erase()
         h, w = self.s.getmaxyx()
         entries = self.display()
+        # 群組標題列的數量欄靠右補到最寬的位數，KB 欄才會對齊——那一欄是拿來
+        # 跨群組比大小的，參差會拖慢掃視。用實際位數而非固定寬度，才不會在
+        # 某台機器的群組破千時安靜地又歪掉。
+        nw = max((len(str(st["n"])) for k, _, st in entries if k == "header"), default=1)
         items = self.items()
         self.sel = max(0, min(self.sel, len(entries) - 1)) if entries else 0
         body = h - CHROME_ROWS
@@ -1206,7 +1210,7 @@ class UI:
             if kind == "header":
                 arrow = "▸" if it in self.collapsed else "▾"
                 # fit() 回滿 45 格後補一格空白：路徑填滿時才不會跟統計字串黏在一起
-                line = (f" {arrow} {fit(it, 45)} " + t("grp", n=stat["n"])
+                line = (f" {arrow} {fit(it, 45)} " + t("grp", n=f"{stat['n']:>{nw}}")
                         + f"{stat['size']//1024:>8} KB"
                         + (t("grp_live", n=stat["live"]) if stat["live"] else ""))
                 self.put(y, 0, line, attr | curses.A_BOLD)

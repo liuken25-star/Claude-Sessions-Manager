@@ -386,9 +386,9 @@ def t_widths_tui():
                                          if not bad else "寬度不一致 " + "、".join(bad))
 
 
-@check("TUI 分組標題列不黏連（攔截 put）", "分組檢視路徑與統計字串黏在一起")
+@check("TUI 分組標題列欄位邊界（攔截 put）", "分組檢視欄位黏連或 KB 欄參差，跨群組比大小會變慢")
 def t_widths_group():
-    """分組模式的標題列，路徑欄與統計欄之間必須至少有一格空白。
+    """分組模式的標題列，驗兩個不變量：欄位間有空白、KB 欄右邊界一致。
 
     這一列不能沿用「所有列同寬」那道斷言——標題列本來就跟資料列不同寬。
     真正的不變量是「兩個欄位不可貼在一起」，所以改驗欄位邊界。
@@ -404,23 +404,25 @@ def t_widths_group():
 
     W = 45                                   # 與 draw() 的 fit(it, 45) 對應
     base = rows[0]
-    paths = ["/" + "a" * (W - 1),            # 剛好填滿（ASCII）
-             "/" + "b" * (W * 2),            # 溢出，會被截成 …
-             "/" + "中" * ((W - 1) // 2),    # 剛好填滿（寬字元）
-             "/short"]                       # 未滿，本來就有 padding
+    # (路徑, 該群組的 session 數)；數量要跨位數，否則「KB 欄對齊」那道斷言等於沒驗
+    groups = [("/" + "a" * (W - 1), 1),      # 剛好填滿（ASCII）
+              ("/" + "b" * (W * 2), 12),     # 溢出被截成 …，且數量為兩位數
+              ("/" + "中" * ((W - 1) // 2), 1),   # 剛好填滿（寬字元）
+              ("/short", 7)]                 # 未滿，本來就有 padding
     fake = []
-    for i, cwd in enumerate(paths):
-        r = dict(base); r["cwd"] = cwd; r["mtime"] = base["mtime"] - i
-        fake.append(r)
+    for i, (cwd, n) in enumerate(groups):
+        for j in range(n):
+            r = dict(base); r["cwd"] = cwd; r["mtime"] = base["mtime"] - i * 100 - j
+            fake.append(r)
 
-    height = len(fake) * 2 + m.CHROME_ROWS + 1
+    height = len(fake) + len(groups) + m.CHROME_ROWS + 1
 
     class FakeScr:
         def getmaxyx(self): return (height, 120)
         def erase(self): pass
         def refresh(self): pass
 
-    bad, filled = [], 0
+    bad, filled, kb_edges, widths_seen = [], 0, set(), set()
     for lang in ("zh", "en", "ja"):
         m.LANG = lang
         pre, _, post = m.STR["grp"][m.LANGS.index(lang)].partition("{n}")
@@ -445,15 +447,31 @@ def t_widths_group():
             i = hits[-1].start()
             if i and line[i - 1] != " ":
                 bad.append(f"{lang}:{line[max(0, i - 12):i + 6]!r}")
-            # 路徑欄填滿的那幾列才是這道檢查的標的
-            if line[max(0, i - 2):i - 1] != " ":
+            # 路徑欄填滿（或被截斷）的那幾列才是這道檢查的標的。
+            # 不從畫面反推「前一格是不是空白」——數量欄靠右補了空白之後，
+            # 那種推法會把填滿的列誤判成未滿，是靜默失準。改用合成資料本身判定。
+            if any(cwd[:12] in line and m.dwidth(cwd) >= W for cwd, _ in groups):
                 filled += 1
+            # KB 欄是拿來跨群組比大小的，右邊界必須一致（與數量的位數無關）
+            kb = line.rfind(" KB")
+            if kb >= 0:
+                kb_edges.add((lang, m.dwidth(line[:kb + 3])))
+            widths_seen.add(len(hits[-1].group().split()[0]))
     m.LANG = "zh"
     if bad:
         return FAIL, "路徑與統計黏連 " + "、".join(bad[:3])
     if not filled:
         return FAIL, "斷言空轉：沒有任何一列的路徑欄是填滿的"
-    return PASS, f"zh / en / ja 三語欄位邊界正常（{filled} 列為填滿情境）"
+    if len(widths_seen) < 2:
+        return FAIL, "斷言空轉：所有群組的 session 數位數相同，驗不到 KB 欄對齊"
+    per_lang = {}
+    for lang, edge in kb_edges:
+        per_lang.setdefault(lang, set()).add(edge)
+    off = [f"{l}:{sorted(v)}" for l, v in per_lang.items() if len(v) != 1]
+    if off:
+        return FAIL, "KB 欄右邊界不一致 " + "、".join(off)
+    return PASS, (f"zh / en / ja 欄位邊界與 KB 欄對齊正常"
+                  f"（{filled} 列填滿情境，數量位數 {sorted(widths_seen)}）")
 
 
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
