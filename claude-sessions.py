@@ -344,7 +344,7 @@ THEMES = {
                         "dim": 59,  "run": 148, "bgm": 197, "job": 186},
 }
 THEME_NAMES = tuple(THEMES)
-THEME = "solarized-light"        # 預設主題
+THEME = "solarized-dark"         # 預設主題（深色底；淺色終端機可改 solarized-light）
 
 P_BAR, P_SEL, P_DIM, P_RUN, P_BGM, P_JOB, P_BASE, P_HEAD = 1, 2, 3, 4, 5, 6, 7, 8
 _COLOR_OK = False
@@ -390,7 +390,7 @@ def load_theme():
             return v
     except Exception:
         pass
-    return "solarized-light"
+    return "solarized-dark"
 
 
 def save_theme(v):
