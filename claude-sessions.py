@@ -27,6 +27,7 @@ TUI 按鍵:
     R        清除 job（`claude rm <job-id>`）。連按兩次確認；對話完全不受影響
     o        切換「殘留」檢視（斷線殘留程序 ＋ 對不到 session 的孤兒 job）
     r        重新掃描
+    L        切換介面語言（中文／English／日本語，選擇會記住）
     q        離開
 """
 import argparse, curses, json, os, pathlib, re, shutil, subprocess, sys, time, unicodedata
@@ -44,6 +45,270 @@ SELF_SESSION = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
 
 SETTINGS = CLAUDE / "settings.json"
 DEFAULT_CLEANUP_DAYS = 30       # Claude Code 未設定時的預設保留天數
+
+
+
+# ───────────────────────── i18n ─────────────────────────
+# 介面語言。自動偵測自 LC_ALL / LC_MESSAGES / LANG，可用 --lang 或 TUI 的 L 鍵切換，
+# 選擇會存進 ~/.config/claude-sessions/config.json。註解與 docstring 維持中文（給維護者看）。
+LANGS = ("zh", "en", "ja")
+LANG_LABEL = {"zh": "中文", "en": "English", "ja": "日本語"}
+CONFIG = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or (pathlib.Path.home() / ".config")) \
+    / "claude-sessions" / "config.json"
+
+STR = {
+ # ── 時間 ──
+ "ago_s":   ("{n}秒前", "{n}s ago", "{n}秒前"),
+ "ago_m":   ("{n}分前", "{n}m ago", "{n}分前"),
+ "ago_h":   ("{n}時前", "{n}h ago", "{n}時間前"),
+ "ago_d":   ("{n}天前", "{n}d ago", "{n}日前"),
+ # ── 欄位 ──
+ "c_sess":  ("session", "session", "session"),
+ "c_name":  ("名稱", "Name", "名前"),
+ "c_proj":  ("project", "project", "project"),
+ "c_size":  ("大小", "Size", "サイズ"),
+ "c_msgs":  ("訊息", "Msgs", "件数"),
+ "c_last":  ("最後活動", "Last seen", "最終活動"),
+ "c_kind":  ("類型", "Kind", "種類"),
+ "c_id":    ("識別碼", "ID", "ID"),
+ "c_why":   ("原因", "Reason", "理由"),
+ "k_proc":  ("程序", "process", "プロセス"),
+ "k_job":   ("job", "job", "job"),
+ # ── 摘要 ──
+ "sum":     ("共 {n} 個 session，{p} 個 project，執行中 {r} 個",
+             "{n} sessions, {p} projects, {r} running",
+             "{n} セッション、{p} プロジェクト、実行中 {r}"),
+ "retain":  ("保留期 cleanupPeriodDays = {d} 天", "Retention: cleanupPeriodDays = {d} days",
+             "保持期間 cleanupPeriodDays = {d} 日"),
+ "default_v": ("（未設定，使用預設值）", " (unset, using default)", "（未設定・既定値）"),
+ "soon_cli": (" —— ⚠ {n} 個 session 將在 7 天內被自動刪除",
+              "  ⚠ {n} session(s) will be auto-deleted within 7 days",
+              " —— ⚠ {n} 件が 7 日以内に自動削除されます"),
+ # ── 標題列 ──
+ "t_sess":  ("{shown}/{total} sessions   執行中 {live}",
+             "{shown}/{total} sessions   {live} running",
+             "{shown}/{total} sessions   実行中 {live}"),
+ "t_pick":  ("   已選 {n} 筆 / {kb} KB", "   {n} selected / {kb} KB", "   {n} 件選択 / {kb} KB"),
+ "t_ret":   ("   保留 {d} 天{tag}", "   retention {d}d{tag}", "   保持 {d} 日{tag}"),
+ "t_def":   ("(預設)", "(default)", "(既定)"),
+ "t_soon":  ("   ⚠ {n} 個將於 7 天內清除", "   ⚠ {n} expiring within 7d", "   ⚠ {n} 件が 7 日以内に削除"),
+ "t_jobs":  ("   ⚙ {n} 個 job 可清理", "   ⚙ {n} job(s) to clean", "   ⚙ {n} 件の job を整理可能"),
+ "t_orph":  ("殘留 {n} 項（程序 {p} · job {j}）", "{n} leftover ({p} proc · {j} job)",
+             "残留 {n} 件（プロセス {p}・job {j}）"),
+ # ── 選單 ──
+ "menu1":   ("Enter 開啟   n 新開   N 新開(不留)   i 詳情   Space 選取   a 全選",
+             "Enter open   n new   N new(no save)   i info   Space select   a all",
+             "Enter 開く   n 新規   N 新規(保存なし)   i 詳細   Space 選択   a 全選択"),
+ "menu2":   ("Tab 分組    / 搜尋   d 刪除        K 停止   R 清 job    o 殘留   L 語言   q 離開",
+             "Tab group   / search  d delete      K stop   R clean job  o leftover  L lang  q quit",
+             "Tab グループ  / 検索   d 削除        K 停止   R job 整理   o 残留   L 言語   q 終了"),
+ "menu1o":  ("j/k 移動    K 終止程序   R 清 job", "j/k move    K kill proc   R clean job",
+             "j/k 移動    K プロセス終了   R job 整理"),
+ "menu2o":  ("o 回 session   r 重掃   L 語言   q 離開", "o back   r rescan   L lang   q quit",
+             "o 戻る   r 再スキャン   L 言語   q 終了"),
+ # ── 一般訊息 ──
+ "empty":   ("（沒有符合的項目）", "(nothing matches)", "（該当なし）"),
+ "notitle": ("(無標題)", "(untitled)", "(無題)"),
+ "search":  ("搜尋: ", "Search: ", "検索: "),
+ "days_in": ("cleanupPeriodDays（天，最小 1，Enter 確認 / Esc 取消）: ",
+             "cleanupPeriodDays (days, min 1, Enter=ok / Esc=cancel): ",
+             "cleanupPeriodDays（日、最小 1、Enter 確定 / Esc 取消）: "),
+ "rescan":  ("已重新掃描", "Rescanned", "再スキャンしました"),
+ "cleared": ("已清除選取", "Selection cleared", "選択を解除しました"),
+ "grouped": ("分組檢視", "Grouped view", "グループ表示"),
+ "flat":    ("平面檢視", "Flat view", "フラット表示"),
+ "langset": ("介面語言：{v}", "Language: {v}", "表示言語：{v}"),
+ "copied":  ("已複製 {u} 到剪貼簿（OSC 52）", "Copied {u} to clipboard (OSC 52)",
+             "{u} をクリップボードにコピーしました（OSC 52）"),
+ "d_confirm": ("⚠ 將刪除：{names}（共 {p} 個路徑{h}）{a} —— 可從 ~/.claude/.trash 還原 —— 再按一次 d 確認",
+               "⚠ Will delete: {names} ({p} paths{h}){a} — restorable from ~/.claude/.trash — press d again to confirm",
+               "⚠ 削除対象：{names}（{p} パス{h}）{a} —— ~/.claude/.trash から復元可 —— もう一度 d で確定"),
+ "d_more":   (" …等 {n} 個", " …and {n} total", " …他 計{n}件"),
+ "d_hist":   (" + history {n} 行", " + {n} history lines", " + history {n} 行"),
+ "d_alive":  ("，{n} 個執行中會略過", ", skipping {n} running", "、実行中 {n} 件はスキップ"),
+ "d_allrun": ("⚠ 選取的 session 全部都在執行中，無可刪除的。先按 K 停止。",
+               "⚠ All selected sessions are running; nothing to delete. Press K to stop them first.",
+               "⚠ 選択したセッションはすべて実行中です。まず K で停止してください。"),
+ "d_done":   ("已刪除 {n} 個 session、{p} 個路徑", "Deleted {n} session(s), {p} paths",
+               "{n} 件のセッション（{p} パス）を削除しました"),
+ "d_hdone":  ("history.jsonl {n} 行", "{n} history lines", "history.jsonl {n} 行"),
+ "d_skip":   ("略過執行中 {n} 個", "skipped {n} running", "実行中 {n} 件をスキップ"),
+ "d_fail":   ("⚠ 失敗 {n} 個：{e}", "⚠ {n} failed: {e}", "⚠ {n} 件失敗：{e}"),
+ "k_self":   ("⛔ 這是你正在使用的 session，拒絕終止", "⛔ This is the session you are using — refusing to stop it",
+               "⛔ 使用中のセッションのため停止しません"),
+ "k_busy":   ("⚠ pid {p} 正在執行中（busy），終止會中斷當前回合 —— 再按一次 K 確認",
+               "⚠ pid {p} is busy; stopping interrupts the current turn — press K again to confirm",
+               "⚠ pid {p} は実行中です。停止すると現在のターンが中断されます —— もう一度 K で確定"),
+ "k_none":   ("此 session 沒有執行中的程序", "This session has no running process", "実行中のプロセスはありません"),
+ "k_isjob":  ("這是 job 不是程序 —— 請按 R 清除", "That is a job, not a process — press R to clean it",
+               "これは job です —— R で整理してください"),
+ "k_stop":   ("claude stop {j} 完成 —— 對話保留，可用 claude attach {j} 接回",
+               "claude stop {j} done — conversation kept; reattach with claude attach {j}",
+               "claude stop {j} 完了 —— 会話は保持、claude attach {j} で再接続可"),
+ "k_kill":   ("已送出 SIGTERM 給 pid {p}（互動 session 無 job，無法用 claude stop）",
+               "Sent SIGTERM to pid {p} (interactive sessions have no job, so claude stop can't be used)",
+               "pid {p} に SIGTERM を送信（対話セッションは job がないため claude stop 不可）"),
+ "k_failed": ("claude stop 失敗：{e}", "claude stop failed: {e}", "claude stop 失敗：{e}"),
+ "r_nojob":  ("此 session 沒有 job（已 rm 或非背景 session）",
+               "This session has no job (already removed, or not a background session)",
+               "この session に job はありません（rm 済みか非バックグラウンド）"),
+ "r_running":("⚠ job 仍在執行中 —— 請先按 K 停止，再按 R 清除 job",
+               "⚠ job still running — press K to stop it first, then R",
+               "⚠ job は実行中です —— まず K で停止してから R"),
+ "r_confirm":("⚠ 將清除 {n} 個 job（對話保留）{w} —— 再按一次 R 確認",
+               "⚠ Will remove {n} job(s) (conversations kept){w} — press R again to confirm",
+               "⚠ {n} 件の job を削除します（会話は保持）{w} —— もう一度 R で確定"),
+ "r_wt":     ("，並刪除 {n} 個 worktree：{p}", ", and delete {n} worktree(s): {p}",
+               "、worktree {n} 件も削除：{p}"),
+ "r_done":   ("已清除 {n} 個 job", "Removed {n} job(s)", "{n} 件の job を削除しました"),
+ "r_fail":   ("；{n} 個失敗：{e}", "; {n} failed: {e}", "；{n} 件失敗：{e}"),
+ "r_ok":     ("claude rm {j} 完成 —— job 已清除，對話保留",
+               "claude rm {j} done — job removed, conversation kept",
+               "claude rm {j} 完了 —— job 削除、会話は保持"),
+ "o_busy":   ("⛔ 這條互動 session 正被 pid {p} 使用中 —— 硬接會讓兩個程序寫同一個檔。請回到那個終端機，或改用 --fork-session。",
+               "⛔ This interactive session is in use by pid {p} — attaching would make two processes write the same file. Go back to that terminal, or use --fork-session.",
+               "⛔ この対話セッションは pid {p} が使用中です —— 二重書き込みになります。その端末に戻るか --fork-session を使ってください。"),
+ "o_nojob":  ("⛔ 執行中但找不到 job（pid {p}），無法接管", "⛔ Running but no job found (pid {p}) — cannot attach",
+               "⛔ 実行中ですが job が見つかりません（pid {p}）"),
+ "o_back":   ("已從 {w} 返回", "Returned from {w}", "{w} から戻りました"),
+ "o_new":    ("新 session", "new session", "新規セッション"),
+ "o_nosave": ("（未保留）", " (not saved)", "（保存なし）"),
+ "o_fail":   ("啟動失敗: {e}", "launch failed: {e}", "起動失敗: {e}"),
+ "ret_over": ("已逾期 {n} 天，下次啟動 Claude Code 時會被清除{tag}",
+              "{n} days overdue — will be cleared next time Claude Code starts{tag}",
+              "{n} 日超過 —— 次回 Claude Code 起動時に削除されます{tag}"),
+ "ret_left": ("{n} 天後（保留期 {d} 天{tag}，自最後修改起算）",
+              "in {n} days (retention {d}d{tag}, from last modification)",
+              "{n} 日後（保持 {d} 日{tag}、最終更新から）"),
+ "ret_dflt": ("（預設值）", " (default)", "（既定値）"),
+ "why_nosid":("state.json 缺少 sessionId", "state.json has no sessionId", "state.json に sessionId がありません"),
+ "why_gone": ("對應的 session 已不存在（{u}）", "its session no longer exists ({u})", "対応する session が存在しません（{u}）"),
+ "why_init": ("ppid=1（已被 init 收養）", "ppid=1 (reparented to init)", "ppid=1（init に引き取られた）"),
+ "why_tty":  ("tty {v} 已無登入", "tty {v} has no login", "tty {v} にログインなし"),
+ "why_notty":("無 tty", "no tty", "tty なし"),
+ "grp":      ("{n} 個 session", "{n} sessions", "{n} セッション"),
+ "grp_live": ("   執行中 {n}", "   {n} running", "   実行中 {n}"),
+ # 詳情面板
+ "d_uuid": ("UUID", "UUID", "UUID"), "d_name": ("名稱", "Name", "名前"),
+ "d_byuser": ("  (使用者命名)", "  (user-named)", "  (ユーザー命名)"),
+ "d_byai": ("  (AI 生成)", "  (AI-generated)", "  (AI 生成)"),
+ "d_cwd": ("cwd", "cwd", "cwd"), "d_proj": ("project", "project", "project"),
+ "d_branch": ("分支/版本", "Branch/ver", "ブランチ/版"),
+ "d_entry": ("來源", "Source", "ソース"), "d_bg": ("  背景 session", "  background session", "  バックグラウンド"),
+ "d_sizemsg": ("大小/訊息", "Size/msgs", "サイズ/件数"),
+ "d_msgs_u": ("則", "msgs", "件"),
+ "d_last": ("最後活動", "Last seen", "最終活動"),
+ "d_autodel": ("自動刪除", "Auto-delete", "自動削除"),
+ "d_running": ("執行中", "Running", "実行中"), "d_no": ("否", "no", "いいえ"),
+ "d_first": ("首個 prompt", "First prompt", "最初の prompt"),
+ "d_lastp": ("最後 prompt", "Last prompt", "最後の prompt"),
+ "d_willdel": ("刪除會移除 {n} 個路徑", "Deleting removes {n} paths", "削除で {n} パスが対象"),
+ "d_jobsec": ("── job ──────────────", "── job ──────────────", "── job ──────────────"),
+ "d_jobid": ("job id", "job id", "job id"), "d_state": ("狀態", "State", "状態"),
+ "d_created": ("建立", "Created", "作成"), "d_size": ("大小", "Size", "サイズ"),
+ "d_wt": ("worktree", "worktree", "worktree"), "d_none": ("（無）", "(none)", "（なし）"),
+ "d_wtwarn": ("   ⚠ R 會一併刪除", "   ⚠ R deletes this too", "   ⚠ R で一緒に削除されます"),
+ "d_intent": ("指令", "Prompt", "指示"),
+ "d_pressr": ("按 R 清 job（對話不受影響）", "Press R to remove the job (conversation unaffected)",
+              "R で job を削除（会話は影響なし）"),
+ "d_nojob2": ("job       無（已 rm 或非背景 session）", "job       none (removed, or not a background session)",
+              "job       なし（rm 済みか非バックグラウンド）"),
+ "d_close": ("按任意鍵關閉", "Press any key to close", "任意のキーで閉じる"),
+ # 回收桶
+ "tr_empty": ("回收桶是空的", "Trash is empty", "ゴミ箱は空です"),
+ "tr_nomani": ("(無 manifest)", "(no manifest)", "(manifest なし)"),
+ "tr_items": ("{n} 條", "{n} item(s)", "{n} 件"),
+ "tr_hist": ("   history {n} 行", "   {n} history lines", "   history {n} 行"),
+ "tr_how": ("還原：./claude-sessions.py --restore <目錄名>",
+            "Restore: ./claude-sessions.py --restore <dir>",
+            "復元：./claude-sessions.py --restore <ディレクトリ名>"),
+ "tr_notfound": ("找不到 {p}", "not found: {p}", "見つかりません: {p}"),
+ "tr_skip": ("  略過（原位已存在）: {r}", "  skipped (already exists): {r}", "  スキップ（既存）: {r}"),
+ "tr_back": ("  還原 {r}", "  restored {r}", "  復元 {r}"),
+ "tr_hback": ("  併回 history.jsonl {n} 行", "  merged {n} lines back into history.jsonl",
+              "  history.jsonl に {n} 行を復元"),
+ "tr_done": ("完成：還原 {n} 個路徑。回收桶目錄保留在 {p}，確認無誤後可自行刪除。",
+             "Done: {n} paths restored. Trash dir kept at {p}; delete it yourself once verified.",
+             "完了：{n} パスを復元。ゴミ箱 {p} は残してあります。確認後に削除してください。"),
+ # 其他
+ "kill_fail": ("終止失敗: {e}", "stop failed: {e}", "停止失敗: {e}"),
+ "set_ok": ("已設定 cleanupPeriodDays = {n} 天（備份於 settings.json.bak），下次啟動 Claude Code 生效",
+            "Set cleanupPeriodDays = {n} days (backup at settings.json.bak); effective next start",
+            "cleanupPeriodDays = {n} 日に設定（settings.json.bak にバックアップ）、次回起動から有効"),
+ "set_fail": ("設定失敗: {e}", "failed to save: {e}", "設定失敗: {e}"),
+ "sep":     ("、", ", ", "、"),
+ "h_desc":  ("Claude Code session TUI 管理工具", "Claude Code session manager (TUI)",
+             "Claude Code セッション管理ツール（TUI）"),
+ "h_list":  ("非互動列出所有 session", "list all sessions non-interactively", "全セッションを一覧表示"),
+ "h_orph":  ("只列殘留程序與孤兒 job", "list leftover processes and orphan jobs", "残留プロセスと孤児 job のみ"),
+ "h_json":  ("以 JSON 輸出", "output as JSON", "JSON で出力"),
+ "h_cwd":   ("只列 cwd 含此字串的 session", "only sessions whose cwd contains this", "cwd にこの文字列を含むもののみ"),
+ "h_entry": ("只列此 entrypoint（cli / claude-vscode / sdk-cli）",
+             "only this entrypoint (cli / claude-vscode / sdk-cli)",
+             "この entrypoint のみ（cli / claude-vscode / sdk-cli）"),
+ "h_lang":  ("介面語言（預設自動偵測，TUI 可按 L 切換）",
+             "interface language (auto-detected by default; press L in the TUI to switch)",
+             "表示言語（既定は自動判定、TUI では L で切替）"),
+ "h_trash": ("列出回收桶內容", "list trash contents", "ゴミ箱の内容を表示"),
+ "h_rest":  ("從回收桶還原某次刪除", "restore one deletion from trash", "ゴミ箱から復元"),
+ "h_days":  ("設定 settings.json 的 cleanupPeriodDays（最小 1）後結束",
+             "set cleanupPeriodDays in settings.json (min 1) and exit",
+             "settings.json の cleanupPeriodDays を設定して終了（最小 1）"),
+ "h_kw":    ("關鍵字", "KEYWORD", "キーワード"),
+ "h_src":   ("來源", "SOURCE", "ソース"),
+ "h_dir":   ("目錄名", "DIR", "ディレクトリ名"),
+ "days_ok": ("已設定 cleanupPeriodDays = {n} 天（約 {y} 年），備份於 settings.json.bak",
+             "Set cleanupPeriodDays = {n} days (~{y} years); backup at settings.json.bak",
+             "cleanupPeriodDays = {n} 日（約 {y} 年）に設定、settings.json.bak にバックアップ"),
+ "noorph":  ("沒有殘留的 claude 程序（全部都掛在活著的登入下）",
+             "No leftover claude processes (all attached to live logins)",
+             "残留 claude プロセスはありません"),
+}
+
+
+def detect_lang():
+    for v in (os.environ.get("LC_ALL"), os.environ.get("LC_MESSAGES"), os.environ.get("LANG")):
+        if not v:
+            continue
+        v = v.lower()
+        if v.startswith("zh"): return "zh"
+        if v.startswith("ja"): return "ja"
+        if v[:2].isalpha(): return "en"
+    return "en"
+
+
+def load_lang():
+    try:
+        v = json.loads(CONFIG.read_text(encoding="utf-8")).get("lang")
+        if v in LANGS:
+            return v
+    except Exception:
+        pass
+    return detect_lang()
+
+
+def save_lang(v):
+    try:
+        CONFIG.parent.mkdir(parents=True, exist_ok=True)
+        d = {}
+        if CONFIG.exists():
+            try: d = json.loads(CONFIG.read_text(encoding="utf-8"))
+            except ValueError: d = {}
+        d["lang"] = v
+        CONFIG.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except Exception:
+        pass                                  # 存不了就算了，不影響使用
+
+
+LANG = "zh"
+
+
+def t(key, **kw):
+    row = STR.get(key)
+    if not row:
+        return key
+    s = row[LANGS.index(LANG)]
+    return s.format(**kw) if kw else s
 
 
 # ───────────────────────── settings.json：保留期 ─────────────────────────
@@ -109,7 +374,7 @@ def remove_job(job_id):
     try:
         r = subprocess.run(["claude", "rm", job_id], capture_output=True, text=True, timeout=60)
         if r.returncode == 0:
-            return True, f"claude rm {job_id} 完成 —— job已清除，對話保留"
+            return True, t("r_ok", j=job_id)
         return False, f"claude rm 失敗：{(r.stderr or r.stdout).strip()[:70]}"
     except Exception as e:
         return False, f"claude rm 失敗：{e}"
@@ -164,9 +429,10 @@ def fit(s, width):
 
 def ago(ts):
     d = time.time() - ts
-    for lim, div, unit in ((60, 1, "秒"), (3600, 60, "分"), (86400, 3600, "時"), (2592000, 86400, "天")):
+    for lim, div, key in ((60, 1, "ago_s"), (3600, 60, "ago_m"),
+                          (86400, 3600, "ago_h"), (2592000, 86400, "ago_d")):
         if d < lim:
-            return f"{int(d // div)}{unit}前"
+            return t(key, n=int(d // div))
     return time.strftime("%m-%d", time.localtime(ts))
 
 
@@ -221,15 +487,15 @@ def _scan_session_uncached(path):
 def _retention_line(r):
     days, explicit = read_cleanup_days()
     left = days_left(r["mtime"], days)
-    tag = "" if explicit else "（預設值）"
+    tag = "" if explicit else t("ret_dflt")
     if left < 0:
-        return f"已逾期 {-left} 天，下次啟動 Claude Code 時會被清除{tag}"
-    return f"{left} 天後（保留期 {days} 天{tag}，自最後修改起算）"
+        return t("ret_over", n=-left, tag=tag)
+    return t("ret_left", n=left, d=days, tag=tag)
 
 
 def display_name(s):
     """Claude 給的名稱：使用者命名 > AI 生成標題 > 首個 prompt。"""
-    return s["custom"] or s["ai"] or (s["first"][:40] if s["first"] else "(無標題)")
+    return s["custom"] or s["ai"] or (s["first"][:40] if s["first"] else t("notitle"))
 
 
 def live_agents():
@@ -306,8 +572,7 @@ def orphan_jobs():
             continue                                   # daemon 還認得它，不是孤兒
         if j["state"] in ("working", "blocked"):
             continue                                   # 進行中，只是還沒寫出 transcript
-        why = ("state.json 缺少 sessionId" if not sid
-               else f"對應的 session 已不存在（{sid[:8]}）")
+        why = t("why_nosid") if not sid else t("why_gone", u=sid[:8])
         out.append({**j, "type": "job", "why": why})
     return out
 
@@ -334,11 +599,11 @@ def orphans():
             continue            # 有job在管的背景 agent，不是殘留
         why = []
         if p["ppid"] == 1:
-            why.append("ppid=1（已被 init 收養）")
+            why.append(t("why_init"))
         if p["tty"] and p["tty"] not in live_tty:
-            why.append(f"tty {p['tty']} 已無登入")
+            why.append(t("why_tty", v=p["tty"]))
         if not p["tty"]:
-            why.append("無 tty")
+            why.append(t("why_notty"))
         if why:
             p["why"] = "、".join(why)
             p["type"] = "proc"
@@ -550,12 +815,12 @@ def stop_session(row):
         try:
             r = subprocess.run(["claude", "stop", jid], capture_output=True, text=True, timeout=30)
             if r.returncode == 0:
-                return "stop", f"claude stop {jid} 完成 —— 對話保留，可用 claude attach {jid} 接回"
-            return "failed", f"claude stop 失敗：{(r.stderr or r.stdout).strip()[:70]}"
+                return "stop", t("k_stop", j=jid)
+            return "failed", t("k_failed", e=(r.stderr or r.stdout).strip()[:70])
         except Exception as e:
-            return "failed", f"claude stop 失敗：{e}"
+            return "failed", t("k_failed", e=e)
     os.kill(row["pid"], 15)
-    return "kill", f"已送出 SIGTERM 給 pid {row['pid']}（互動 session 無 job，無法用 claude stop）"
+    return "kill", t("k_kill", p=row["pid"])
 
 
 def osc52(text):
@@ -580,8 +845,8 @@ def cli_list(rows, as_json=False):
                            for k, v in r.items() if k != "live"} for r in rows],
                          ensure_ascii=False, indent=2))
         return
-    print(f"{fit('', 4)}{fit('session', 10)}{fit('名稱',34)}{fit('project',22)}"
-          f"{fit('大小',8)}{fit('最後活動',10)}")
+    print(f"{fit('', 4)}{fit(t('c_sess'), 10)}{fit(t('c_name'), 34)}{fit(t('c_proj'), 22)}"
+          f"{fit(t('c_size'), 8)}{fit(t('c_last'), 10)}")
     print("─" * 88)
     for r in rows:
         mark = ("●" if r["pid"] else " ") + ("▪" if r["kind"] == "bg" else " ") \
@@ -591,35 +856,34 @@ def cli_list(rows, as_json=False):
               f"{r['size']//1024:>6}K{ago(r['mtime']):>10}")
     days, explicit = read_cleanup_days()
     soon = [r for r in rows if days_left(r["mtime"], days) <= 7]
-    print(f"\n共 {len(rows)} 個 session，{len({r['cwd'] for r in rows})} 個 project，"
-          f"執行中 {sum(1 for r in rows if r['pid'])} 個")
-    print(f"保留期 cleanupPeriodDays = {days} 天"
-          + ("" if explicit else "（未設定，使用預設值）")
-          + (f" —— ⚠ {len(soon)} 個 session 將在 7 天內被自動刪除" if soon else ""))
+    print("\n" + t("sum", n=len(rows), p=len({r["cwd"] for r in rows}),
+                    r=sum(1 for r in rows if r["pid"])))
+    print(t("retain", d=days) + ("" if explicit else t("default_v"))
+          + (t("soon_cli", n=len(soon)) if soon else ""))
 
 
 def cli_trash():
     """列出回收桶內容。"""
     if not TRASH.is_dir() or not any(TRASH.iterdir()):
-        print("回收桶是空的"); return
+        print(t("tr_empty")); return
     for d in sorted(TRASH.iterdir()):
         mf = d / "manifest.json"
         try:
             man = json.loads(mf.read_text(encoding="utf-8"))
         except Exception:
-            print(f"  {d.name}  (無 manifest)"); continue
-        print(f"  {d.name}   {man['when']}   {len(man['sessions'])} 條"
-              + (f"   history {man['history_lines']} 行" if man.get("history_lines") else ""))
+            print(f"  {d.name}  " + t("tr_nomani")); continue
+        print(f"  {d.name}   {man['when']}   " + t("tr_items", n=len(man["sessions"]))
+              + (t("tr_hist", n=man["history_lines"]) if man.get("history_lines") else ""))
         for x in man["sessions"]:
             print(f"      {x['uuid'][:8]}  {x['name']}   {x.get('cwd','')}")
-    print(f"\n還原：./claude-sessions.py --restore <目錄名>")
+    print("\n" + t("tr_how"))
 
 
 def cli_restore(name):
     """把某次刪除的內容搬回原位，並把 history 行併回去。"""
     d = TRASH / name
     if not d.is_dir():
-        sys.exit(f"找不到 {d}")
+        sys.exit(t("tr_notfound", p=d))
     back = 0
     for src in d.rglob("*"):
         if not src.is_file() or src.parent == d:
@@ -627,10 +891,10 @@ def cli_restore(name):
         rel = src.relative_to(d)
         dst = CLAUDE / rel
         if dst.exists():
-            print(f"  略過（原位已存在）: {rel}"); continue
+            print(t("tr_skip", r=rel)); continue
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src), str(dst))
-        print(f"  還原 {rel}")
+        print(t("tr_back", r=rel))
         back += 1
     hr = d / "history-removed.jsonl"
     if hr.exists() and HIST.exists():
@@ -638,20 +902,20 @@ def cli_restore(name):
         add = [l for l in hr.read_text(encoding="utf-8").splitlines() if l.strip() and l not in lines]
         if add:
             HIST.write_text("\n".join(lines + add) + "\n", encoding="utf-8")
-            print(f"  併回 history.jsonl {len(add)} 行")
-    print(f"\n完成：還原 {back} 個路徑。回收桶目錄保留在 {d}，確認無誤後可自行刪除。")
+            print(t("tr_hback", n=len(add)))
+    print("\n" + t("tr_done", n=back, p=d))
 
 
 def cli_orphans(items):
     if not items:
-        print("沒有殘留的 claude 程序（全部都掛在活著的登入下）")
+        print(t("noorph"))
         return
     for p in items:
         if p.get("type") == "job":
             print(f"job  {p['job']:<12} {p['why']}")
             print(f"      state={p['state']}  {p['size']} bytes  → claude rm {p['job']}")
         else:
-            print(f"程序  {p['pid']:<12} tty={p['tty'] or '?':<8} {p['why']}")
+            print(f"{t('k_proc')}  {p['pid']:<12} tty={p['tty'] or '?':<8} {p['why']}")
             print(f"      {p['cmd'][:96]}")
 
 
@@ -758,27 +1022,27 @@ class UI:
             picked = [r for r in self.rows if r["uuid"] in self.picked]
             psize = sum(r["size"] for r in picked)
             title = (f" claude-sessions  ·  Claude Code {claude_version()}   "
-                     f"{len(items)}/{len(self.rows)} sessions   執行中 {live}"
-                     + (f"   已選 {len(picked)} 筆 / {psize//1024} KB" if picked else "")
-                     + f"   保留 {days} 天{'' if explicit else '(預設)'}"
-                     + (f"   ⚠ {soon} 個將於 7 天內清除" if soon else "")
-                     + (f"   ⚙ {stale} 個 job 可清理" if stale else "") + " ")
+                     + t("t_sess", shown=len(items), total=len(self.rows), live=live)
+                     + (t("t_pick", n=len(picked), kb=psize // 1024) if picked else "")
+                     + t("t_ret", d=days, tag="" if explicit else t("t_def"))
+                     + (t("t_soon", n=soon) if soon else "")
+                     + (t("t_jobs", n=stale) if stale else "") + " ")
         else:
             np_ = sum(1 for x in self.orph if x.get("type") != "job")
             nj = len(self.orph) - np_
-            title = (f" claude-sessions  ·  Claude Code {claude_version()}   殘留 {len(self.orph)} 項"
-                     f"（程序 {np_} · job {nj}） ")
+            title = (f" claude-sessions  ·  Claude Code {claude_version()}   "
+                     + t("t_orph", n=len(self.orph), p=np_, j=nj) + " ")
         self.put(0, 0, title, curses.A_REVERSE | curses.A_BOLD)
 
         # 欄位標題
         if self.mode == "sessions":
-            hdr = ("    " + fit("session", 10) + fit("名稱", 32)
-                   + ("" if self.grouped else fit("project", 20))
-                   + fit("大小", 9) + fit("訊息", 6) + fit("最後活動", 10))
+            hdr = ("    " + fit(t("c_sess"), 10) + fit(t("c_name"), 32)
+                   + ("" if self.grouped else fit(t("c_proj"), 20))
+                   + fit(t("c_size"), 9) + fit(t("c_msgs"), 6) + fit(t("c_last"), 10))
             if self.grouped:
                 hdr = "  " + hdr
         else:
-            hdr = "   " + fit("類型", 6) + fit("識別碼", 12) + fit("原因", 46)
+            hdr = "   " + fit(t("c_kind"), 6) + fit(t("c_id"), 12) + fit(t("c_why"), 46)
         self.put(1, 0, hdr, curses.A_DIM | curses.A_UNDERLINE)
 
         # 內容
@@ -788,9 +1052,9 @@ class UI:
             kind, it, stat = ent
             if kind == "header":
                 arrow = "▸" if it in self.collapsed else "▾"
-                line = (f" {arrow} {fit(it, 46)}{stat['n']:>3} 個 session"
-                        f"{stat['size']//1024:>8} KB"
-                        + (f"   執行中 {stat['live']}" if stat["live"] else ""))
+                line = (f" {arrow} {fit(it, 46)}" + t("grp", n=stat["n"])
+                        + f"{stat['size']//1024:>8} KB"
+                        + (t("grp_live", n=stat["live"]) if stat["live"] else ""))
                 self.put(y, 0, line, attr | curses.A_BOLD)
                 continue
             if kind == "session":
@@ -804,28 +1068,23 @@ class UI:
                         f"{it['size']//1024:>6}K  {it['msgs'] or '-':>4}  {ago(it['mtime']):>8}")
             else:                                   # 殘留檢視
                 if it.get("type") == "job":
-                    line = f"   {'job':<6}{it['job']:<12}{fit(it['why'], 46)}"
+                    line = f"   {fit(t('k_job'),6)}{it['job']:<12}{fit(it['why'], 46)}"
                 else:
-                    line = f"   {'程序':<6}{it['pid']:<12}{fit('tty ' + (it['tty'] or '?'), 12)}{fit(it['why'], 40)}"
+                    line = f"   {fit(t('k_proc'),6)}{it['pid']:<12}{fit('tty ' + (it['tty'] or '?'), 12)}{fit(it['why'], 40)}"
             self.put(y, 0, line, attr)
 
         if not entries:
-            self.put(3, 3, "（沒有符合的項目）", curses.A_DIM)
+            self.put(3, 3, t("empty"), curses.A_DIM)
 
         # 底部
         if self.editing_days:
-            self.put(h - 3, 0, f"cleanupPeriodDays（天，最小 1，Enter 確認 / Esc 取消）: {self.daybuf}▏",
-                     curses.A_BOLD)
+            self.put(h - 3, 0, t("days_in") + self.daybuf + "▏", curses.A_BOLD)
         elif self.searching:
-            self.put(h - 3, 0, f"搜尋: {self.query}▏", curses.A_BOLD)
+            self.put(h - 3, 0, t("search") + self.query + "▏", curses.A_BOLD)
         elif self.msg:
             self.put(h - 3, 0, self.msg, curses.A_BOLD)
-        if self.mode == "sessions":
-            k1 = "Enter 開啟   n 新開   N 新開(不留)   i 詳情   Space 選取   a 全選"
-            k2 = "Tab 分組    / 搜尋   d 刪除        K 停止   R 清 job    o 殘留   q 離開"
-        else:
-            k1 = "j/k 移動    K 終止程序   R 清 job"
-            k2 = "o 回 session   r 重掃   q 離開"
+        k1, k2 = ((t("menu1"), t("menu2")) if self.mode == "sessions"
+                  else (t("menu1o"), t("menu2o")))
         self.put(h - 2, 0, k1, curses.A_REVERSE)
         self.put(h - 1, 0, k2, curses.A_REVERSE)
 
@@ -851,37 +1110,38 @@ class UI:
         tgt = delete_targets(r, self.rows)
         hh = history_hits(r["uuid"])
         lines = [
-            f"UUID       {r['uuid']}",
-            f"名稱       {display_name(r)}" + ("  (使用者命名)" if r["custom"] else "  (AI 生成)"),
-            f"cwd        {r['cwd'] or '(未知)'}",
-            f"project    {r['proj'].name}",
-            f"分支/版本  {r['branch'] or '-'} / {r['ver'] or '-'}",
-            f"來源       {r['entry'] or '-'}" + ("  背景 session" if r["kind"] == "bg" else ""),
-            f"大小/訊息  {r['size']//1024} KB / {r['msgs'] or '-'} 則",
-            f"最後活動   {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['mtime']))}",
-            f"自動刪除   {_retention_line(r)}",
-            f"執行中     pid {r['pid']} ({r['status']}) 名稱 {r['runname']}" if r["pid"] else "執行中     否",
+            f"{t('d_uuid'):<10} {r['uuid']}",
+            f"{t('d_name'):<10} {display_name(r)}" + (t("d_byuser") if r["custom"] else t("d_byai")),
+            f"{t('d_cwd'):<10} {r['cwd'] or '-'}",
+            f"{t('d_proj'):<10} {r['proj'].name}",
+            f"{t('d_branch'):<10} {r['branch'] or '-'} / {r['ver'] or '-'}",
+            f"{t('d_entry'):<10} {r['entry'] or '-'}" + (t("d_bg") if r["kind"] == "bg" else ""),
+            f"{t('d_sizemsg'):<10} {r['size']//1024} KB / {r['msgs'] or '-'} {t('d_msgs_u')}",
+            f"{t('d_last'):<10} {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['mtime']))}",
+            f"{t('d_autodel'):<10} {_retention_line(r)}",
+            (f"{t('d_running'):<10} pid {r['pid']} ({r['status']}) {r['runname']}"
+             if r["pid"] else f"{t('d_running'):<10} {t('d_no')}"),
             "",
-            f"首個 prompt  {r['first'][:60] or '-'}",
-            f"最後 prompt  {(r['last'] or '')[:60] or '-'}",
+            f"{t('d_first'):<12} {r['first'][:60] or '-'}",
+            f"{t('d_lastp'):<12} {(r['last'] or '')[:60] or '-'}",
             "",
-            f"刪除會移除 {len(tgt)} 個路徑" + (f" + history.jsonl {hh} 行" if hh else ""),
-        ] + [f"   {t}" for t in tgt[:8]]
+            t("d_willdel", n=len(tgt)) + (t("d_hist", n=hh) if hh else ""),
+        ] + [f"   {x}" for x in tgt[:8]]
         j = r.get("job")
         if j:
-            lines += ["", "── job──────────────",
-                      f"job id     {j['job']}",
-                      f"狀態       {j['state']}" + (f"  ·  {j['detail']}" if j["detail"] else ""),
-                      f"建立       {j['createdAt'][:19].replace('T', ' ')}",
-                      f"大小       {j['size']} bytes",
-                      f"worktree   {j['worktree'] or '（無）'}"
-                      + ("   ⚠ R 會一併刪除" if j["worktree"] else ""),
-                      f"指令       {(j['intent'] or '-')[:56]}",
-                      "按 R 清 job（對話不受影響）"]
+            lines += ["", t("d_jobsec"),
+                      f"{t('d_jobid'):<10} {j['job']}",
+                      f"{t('d_state'):<10} {j['state']}" + (f"  ·  {j['detail']}" if j["detail"] else ""),
+                      f"{t('d_created'):<10} {j['createdAt'][:19].replace('T', ' ')}",
+                      f"{t('d_size'):<10} {j['size']} bytes",
+                      f"{t('d_wt'):<10} {j['worktree'] or t('d_none')}"
+                      + (t("d_wtwarn") if j["worktree"] else ""),
+                      f"{t('d_intent'):<10} {(j['intent'] or '-')[:56]}",
+                      t("d_pressr")]
         else:
-            lines += ["", "job       無（已 rm 或非背景 session）"]
+            lines += ["", t("d_nojob2")]
         lines.append("")
-        lines.append("按任意鍵關閉")
+        lines.append(t("d_close"))
         self.detail = lines
 
     def act_delete(self):
@@ -899,34 +1159,29 @@ class UI:
         dead = [r for r in batch if not r["pid"]]
 
         if not dead:
-            self.msg = ("⚠ 選取的 session 全部都在執行中，無可刪除的。"
-                        "先按 K 終止，或到 claude agents 按 Ctrl+X 兩次。")
+            self.msg = t("d_allrun")
             return
 
         if self.pending_delete != key:
             self.pending_delete = key
             paths = sum(len(delete_targets(r, self.rows)) for r in dead)
             hh = history_filter_count([r["uuid"] for r in dead])
-            names = "、".join(f"{r['uuid'][:8]} {display_name(r)}" for r in dead[:4])
+            names = t("sep").join(f"{r['uuid'][:8]} {display_name(r)}" for r in dead[:4])
             if len(dead) > 4:
-                names += f" …等 {len(dead)} 個"
-            self.msg = (f"⚠ 將刪除：{names}"
-                        + f"（共 {paths} 個路徑" + (f" + history {hh} 行" if hh else "") + "）"
-                        + (f"，{len(alive)} 個執行中會略過" if alive else "")
-                        + " —— 可從 ~/.claude/.trash 還原 —— 再按一次 d 確認")
+                names += t("d_more", n=len(dead))
+            self.msg = t("d_confirm", names=names, p=paths,
+                         h=t("d_hist", n=hh) if hh else "",
+                         a=t("d_alive", n=len(alive)) if alive else "")
             return
 
         ok, removed, hh, skipped, errors = delete_many(batch, self.rows)
         self.pending_delete = None
         self.picked -= {r["uuid"] for r in batch}
-        parts = [f"已刪除 {ok} 個 session、{removed} 個路徑"]
-        if hh:
-            parts.append(f"history.jsonl {hh} 行")
-        if skipped:
-            parts.append(f"略過執行中 {len(skipped)} 個")
-        if errors:
-            parts.append(f"⚠ 失敗 {len(errors)} 個：{errors[0][1]}")
-        self.msg = "，".join(parts)
+        parts = [t("d_done", n=ok, p=removed)]
+        if hh: parts.append(t("d_hdone", n=hh))
+        if skipped: parts.append(t("d_skip", n=len(skipped)))
+        if errors: parts.append(t("d_fail", n=len(errors), e=errors[0][1]))
+        self.msg = t("sep").join(parts)
         self.refresh_data()
 
     def act_kill(self):
@@ -934,23 +1189,22 @@ class UI:
         if not it:
             return
         if self.mode == "orphans" and it.get("type") == "job":
-            self.msg = "這是 job 不是程序 —— 請按 R 清除"
+            self.msg = t("k_isjob")
             return
         pid = it.get("pid") if self.mode == "sessions" else it["pid"]
         if not pid:
-            self.msg = "此 session 沒有執行中的程序"
+            self.msg = t("k_none")
             return
 
         # 防護 1：不能殺掉自己所在的 session（或本程序的祖先）
         if (self.mode == "sessions" and SELF_SESSION and it["uuid"] == SELF_SESSION) or pid in ancestors():
-            self.msg = "⛔ 這是你正在使用的 session，拒絕終止"
+            self.msg = t("k_self")
             return
 
         # 防護 2：busy 的 session 會中斷當前回合，比照 d 要求連按兩次
         if self.mode == "sessions" and it.get("status") == "busy" and self.pending_kill != pid:
             self.pending_kill = pid
-            self.msg = (f"⚠ pid {pid} 正在執行中（busy），終止會中斷當前回合 —— "
-                        "再按一次 K 確認，其他鍵取消")
+            self.msg = t("k_busy", p=pid)
             return
 
         try:
@@ -958,19 +1212,19 @@ class UI:
                 _, self.msg = stop_session(it)
             else:                                  # 殘留程序沒有 job，只能送訊號
                 os.kill(pid, 15)
-                self.msg = f"已送出 SIGTERM 給 pid {pid}"
+                self.msg = t("k_kill", p=pid)
             self.pending_kill = None
             time.sleep(0.5)
             self.refresh_data()
         except Exception as e:
-            self.msg = f"終止失敗: {e}"
+            self.msg = t("kill_fail", e=e)
 
     def act_rm(self):
         """清除 job（`claude rm <job-id>`）。對話完全不受影響。"""
         if self.mode == "orphans":
             it = self.current()
             if not it or it.get("type") != "job":
-                self.msg = "此項目不是job"
+                self.msg = t("k_isjob")
                 return
             jobs = [it]
         else:
@@ -980,16 +1234,16 @@ class UI:
                 if not r:
                     return
                 if not r.get("job"):
-                    self.msg = "此 session 沒有job（已 rm 或非背景 session）"
+                    self.msg = t("r_nojob")
                     return
                 if r["pid"]:
-                    self.msg = "⚠ job仍在執行中 —— 請先按 K 停止，再按 R 清 job"
+                    self.msg = t("r_running")
                     return
                 picked = [r]
             else:
                 alive = [r for r in picked if r["pid"]]
                 if alive:
-                    self.msg = f"⚠ {len(alive)} 個 job 仍在執行中 —— 請先按 K 停止"
+                    self.msg = t("r_running")
                     return
             jobs = [r["job"] for r in picked]
 
@@ -997,9 +1251,8 @@ class UI:
         wt = [j for j in jobs if j["worktree"]]
         if self.pending_rm != key:
             self.pending_rm = key
-            self.msg = (f"⚠ 將清除 {len(jobs)} 個 job（對話保留）"
-                        + (f"，並刪除 {len(wt)} 個 worktree：{wt[0]['worktree']}" if wt else "")
-                        + " —— 再按一次 R 確認")
+            self.msg = t("r_confirm", n=len(jobs),
+                         w=t("r_wt", n=len(wt), p=wt[0]["worktree"]) if wt else "")
             return
 
         ok, fail = 0, []
@@ -1009,7 +1262,7 @@ class UI:
             if not good:
                 fail.append(msg)
         self.pending_rm = None
-        self.msg = f"已清除 {ok} 個 job" + (f"；{len(fail)} 個失敗：{fail[0]}" if fail else "")
+        self.msg = t("r_done", n=ok) + (t("r_fail", n=len(fail), e=fail[0]) if fail else "")
         self.refresh_data()
 
     def act_open(self):
@@ -1027,13 +1280,12 @@ class UI:
             return
         job = r.get("job") or {}
         if r["pid"] and r["kind"] != "bg":
-            self.msg = (f"⛔ 這條互動 session 正被 pid {r['pid']} 使用中 —— "
-                        "硬接會讓兩個程序寫同一個檔。請回到那個終端機，或改用 --fork-session。")
+            self.msg = t("o_busy", p=r["pid"])
             return
         if r["pid"] and job.get("job"):
             cmd, cwd, what = ["claude", "attach", job["job"]], r["cwd"] or None, f"attach {job['job']}"
         elif r["pid"]:
-            self.msg = f"⛔ 執行中但找不到 job（pid {r['pid']}），無法接管"
+            self.msg = t("o_nojob", p=r["pid"])
             return
         else:
             cmd = ["claude", "-r", r["uuid"]]
@@ -1050,13 +1302,13 @@ class UI:
         try:
             subprocess.run(cmd, cwd=cwd, env=env)
         except Exception as e:
-            print(f"啟動失敗: {e}", flush=True)
+            print(t("o_fail", e=e), flush=True)
             time.sleep(2)
         finally:
             curses.flushinp()
             self.s.clear()
             self.s.refresh()
-        self.msg = f"已從 {what} 返回"
+        self.msg = t("o_back", w=what)
         self.refresh_data()
 
     def act_new(self, persist=True):
@@ -1070,13 +1322,13 @@ class UI:
         if not pathlib.Path(cwd).is_dir():
             cwd = os.getcwd()
         extra = None if persist else {"CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1"}
-        self.spawn(["claude"], cwd, "新 session" + ("" if persist else "（未保留）"), extra)
+        self.spawn(["claude"], cwd, t("o_new") + ("" if persist else t("o_nosave")), extra)
 
     def act_copy(self):
         r = self.current()
         if r and self.mode == "sessions":
             osc52(r["uuid"])
-            self.msg = f"已複製 {r['uuid']} 到剪貼簿（OSC 52）"
+            self.msg = t("copied", u=r["uuid"])
 
     # ---------- 主迴圈 ----------
     def run(self):
@@ -1104,10 +1356,9 @@ class UI:
                     self.editing_days = False
                     try:
                         write_cleanup_days(int(self.daybuf))
-                        self.msg = (f"已設定 cleanupPeriodDays = {int(self.daybuf)} 天"
-                                    f"（備份於 settings.json.bak），下次啟動 Claude Code 生效")
+                        self.msg = t("set_ok", n=int(self.daybuf))
                     except Exception as e:
-                        self.msg = f"設定失敗: {e}"
+                        self.msg = t("set_fail", e=e)
                 elif c == 27:
                     self.editing_days = False
                 elif c in (curses.KEY_BACKSPACE, 127, 8):
@@ -1146,7 +1397,7 @@ class UI:
                     self.query = ""
                 elif self.picked:
                     self.picked.clear()
-                    self.msg = "已清除選取"
+                    self.msg = t("cleared")
                 else:
                     return
             elif c in (curses.KEY_DOWN, ord("j")):
@@ -1173,7 +1424,7 @@ class UI:
             elif c == ord("\t") and self.mode == "sessions":
                 self.grouped = not self.grouped
                 self.sel = self.top = 0
-                self.msg = "分組檢視" if self.grouped else "平面檢視"
+                self.msg = t("grouped") if self.grouped else t("flat")
             elif c in (curses.KEY_RIGHT, curses.KEY_LEFT) and self.grouped:
                 kind, obj, _ = self.current_entry()
                 if kind == "header":
@@ -1192,6 +1443,11 @@ class UI:
                     self.picked -= vis
                 else:
                     self.picked |= vis
+            elif c == ord("L"):
+                global LANG
+                LANG = LANGS[(LANGS.index(LANG) + 1) % len(LANGS)]
+                save_lang(LANG)
+                self.msg = t("langset", v=LANG_LABEL[LANG])
             elif c == ord("c"):
                 days, _ = read_cleanup_days()
                 self.editing_days, self.daybuf = True, str(days)
@@ -1218,21 +1474,33 @@ class UI:
                 self.sel = self.top = 0
             elif c == ord("r"):
                 self.refresh_data()
-                self.msg = "已重新掃描"
+                self.msg = t("rescan")
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Claude Code session TUI 管理工具")
-    ap.add_argument("--list", action="store_true", help="非互動列出所有 session")
-    ap.add_argument("--orphans", action="store_true", help="只列殘留程序")
-    ap.add_argument("--json", action="store_true", help="以 JSON 輸出")
-    ap.add_argument("--cwd", metavar="關鍵字", help="只列 cwd 含此字串的 session")
-    ap.add_argument("--entry", metavar="來源", help="只列此 entrypoint（cli / claude-vscode …）")
-    ap.add_argument("--trash", action="store_true", help="列出回收桶內容")
-    ap.add_argument("--restore", metavar="目錄名", help="從回收桶還原某次刪除")
+    global VERBOSE, LANG
+    LANG = load_lang()                      # 先定語言，--help 才會跟著翻譯
+    for i, v in enumerate(sys.argv):        # --lang 必須在建 parser 前生效
+        if v == "--lang" and i + 1 < len(sys.argv) and sys.argv[i + 1] in LANGS:
+            LANG = sys.argv[i + 1]
+        elif v.startswith("--lang=") and v.split("=", 1)[1] in LANGS:
+            LANG = v.split("=", 1)[1]
+    ap = argparse.ArgumentParser(description=t("h_desc"))
+    ap.add_argument("--list", action="store_true", help=t("h_list"))
+    ap.add_argument("--orphans", action="store_true", help=t("h_orph"))
+    ap.add_argument("--json", action="store_true", help=t("h_json"))
+    ap.add_argument("--cwd", metavar=t("h_kw"), help=t("h_cwd"))
+    ap.add_argument("--entry", metavar=t("h_src"), help=t("h_entry"))
+    ap.add_argument("--lang", choices=LANGS, help=t("h_lang"))
+    ap.add_argument("--trash", action="store_true", help=t("h_trash"))
+    ap.add_argument("--restore", metavar=t("h_dir"), help=t("h_rest"))
     ap.add_argument("--cleanup-days", type=int, metavar="N",
-                    help="設定 settings.json 的 cleanupPeriodDays（最小 1）後結束")
+                    help=t("h_days"))
     a = ap.parse_args()
+
+    if a.lang:
+        LANG = a.lang
+        save_lang(a.lang)
 
     if a.trash:
         cli_trash(); return
@@ -1242,10 +1510,9 @@ def main():
     if a.cleanup_days is not None:
         try:
             write_cleanup_days(a.cleanup_days)
-            print(f"已設定 cleanupPeriodDays = {a.cleanup_days} 天（約 {a.cleanup_days/365:.1f} 年）"
-                  f"，備份於 {SETTINGS.name}.bak")
+            print(t("days_ok", n=a.cleanup_days, y=f"{a.cleanup_days/365:.1f}"))
         except Exception as e:
-            sys.exit(f"設定失敗: {e}")
+            sys.exit(t("set_fail", e=e))
         return
 
     if a.orphans:

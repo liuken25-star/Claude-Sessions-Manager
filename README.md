@@ -36,6 +36,28 @@ cd Claude-Sessions-Manager
 
 需求：Python 3.8+、Linux/macOS、已安裝 Claude Code。
 
+## 語言
+
+介面支援**繁體中文 / English / 日本語**。啟動時自動偵測 `LC_ALL` → `LC_MESSAGES` → `LANG`
+（`zh*` → 中文、`ja*` → 日本語、其餘 → English），也可以：
+
+```bash
+./claude-sessions.py --lang en      # 指定語言（會被記住）
+```
+
+TUI 裡按 **`L`** 循環切換 中文 → English → 日本語，選擇存進
+`~/.config/claude-sessions/config.json`（遵循 `XDG_CONFIG_HOME`），下次啟動沿用。
+`--help` 的說明文字也會跟著語言切換。
+
+```
+ claude-sessions · Claude Code 2.1.234   5/5 sessions   1 running   retention 3650d
+     session   Name                    project      Size   Msgs  Last seen
+ ●   78bd1ada  Session and agent model my-app      6000K   1685    4s ago
+
+ Enter open   n new   N new(no save)   i info   Space select   a all
+ Tab group   / search  d delete      K stop   R clean job  o leftover  L lang  q quit
+```
+
 ## 用法
 
 ```bash
@@ -46,6 +68,7 @@ cd Claude-Sessions-Manager
 ./claude-sessions.py --cwd my-app           # 只列 cwd 含關鍵字的
 ./claude-sessions.py --entry sdk-cli        # 只列 claude -p 產生的
 ./claude-sessions.py --cleanup-days 3650    # 設定 transcript 保留天數
+./claude-sessions.py --lang en              # 介面語言 zh / en / ja
 ```
 
 非 TTY（管線、重導向）時自動退回 `--list`。
@@ -67,6 +90,7 @@ cd Claude-Sessions-Manager
 | `R` | 清除 job（`claude rm`，**連按兩次**，對話不受影響） |
 | `y` | 複製 UUID（OSC 52，SSH／tmux 下都能進本地端剪貼簿） |
 | `c` | 修改 `cleanupPeriodDays` |
+| **`L`** | 循環切換介面語言（中文 → English → 日本語，選擇會記住） |
 | `o` / `r` / `q` | 殘留檢視／重新掃描／離開 |
 
 ### 狀態欄（三格，彼此獨立）
@@ -188,7 +212,7 @@ Claude Code 2.1.234　通過 19　失敗 0　略過 0
 - 僅在 Linux 測試過；`--orphans` 依賴 `/proc`，macOS 不適用（其餘功能應可運作）
 - 不提供 rename——`/rename` 是往 transcript 追加紀錄，做了會讓本工具從「唯讀」變成
   「寫入官方內部格式」。改名請用 session 內的 `/rename` 或 `/resume` picker 的 `Ctrl+R`
-- 介面文字為繁體中文
+- 介面支援 zh / en / ja；程式內的註解與 docstring 維持中文（給維護者看）
 
 ## 相關專案
 
