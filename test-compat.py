@@ -620,6 +620,59 @@ def t_purge_gate():
     return PASS, "一按只確認、二按才執行、執行中則拒絕"
 
 
+@check("殘留檢視的 i 詳細面板（三型三語）", "殘留檢視按 i 沒反應或標籤被截斷")
+def t_detail_orphan():
+    """三種殘留列在三語下都要產得出詳細面板，而且標籤欄不能被截掉。
+
+    標籤是 `fit(label, 12)` 排出來的，日文標籤最長——某個新標籤超過 12 欄時
+    會被截成「親プロセ…」，而中英文永遠看不到。
+    """
+    m = load_tool()
+    fake = [{"type": "proc", "pid": 4242, "ppid": 1, "tty": "", "cmd": "claude --x", "why": "w"},
+            {"type": "job", "job": "3cb79623", "state": "done", "detail": "", "sessionId": "s",
+             "createdAt": "2026-08-17T10:11:12Z", "size": 1, "worktree": "", "intent": "i",
+             "path": "/tmp/j", "why": "w"},
+            {"type": "project", "dir": "/tmp/p", "cwd": "/tmp/c", "mem": True,
+             "size": 0, "why": "w"}]
+
+    class FakeScr:
+        def getmaxyx(self): return (40, 120)
+        def erase(self): pass
+        def refresh(self): pass
+
+    orig, bad, made = m.purge_plan, [], 0
+    m.purge_plan = lambda cwd: ["(plan)"]
+    try:
+        for lang in ("zh", "en", "ja"):
+            m.LANG = lang
+            for i, it in enumerate(fake):
+                ui = m.UI.__new__(m.UI)
+                ui.s = FakeScr(); ui.rows = []; ui.orph = fake; ui.mode = "orphans"
+                ui.sel = i; ui.top = 0; ui.query = ""; ui.searching = False
+                ui.editing_days = False; ui.daybuf = ""; ui.msg = ""; ui.detail = None
+                ui.pending_delete = ui.pending_kill = ui.pending_rm = None
+                ui.pending_purge = None; ui.picked = set()
+                ui.grouped = False; ui.collapsed = set()
+                ui.act_detail()
+                if not ui.detail:
+                    bad.append(f"{lang}/{it['type']}:空面板")
+                    continue
+                made += 1
+                for line in ui.detail:
+                    head = line[:12]
+                    if "…" in head:
+                        bad.append(f"{lang}/{it['type']}:{head!r}")
+                        break
+    finally:
+        m.purge_plan = orig
+        m.LANG = "zh"
+    if bad:
+        return FAIL, "、".join(bad[:3])
+    if made != 9:
+        return FAIL, f"斷言空轉：三語 × 三型只產出 {made}/9 個面板"
+    return PASS, "九種組合皆有面板、標籤未被截斷"
+
+
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
 def t_load():
     m = load_tool()
@@ -777,7 +830,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_purge_gate, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_purge_gate, t_load):
         fn()
 
     if a.live:

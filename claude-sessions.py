@@ -113,9 +113,9 @@ STR = {
  "menu2":   ("Tab 分組    / 搜尋   d 刪除     K 停止   R 清 job   o 殘留   L 語言   T 主題   q 離開",
              "Tab group  / search  d delete   K stop   R clean job  o leftover  L lang  T theme  q quit",
              "Tab グループ / 検索   d 削除     K 停止   R job 整理  o 残留   L 言語   T テーマ  q 終了"),
- "menu1o":  ("j/k 移動    K 終止程序   R 清 job   P 清空 project",
-             "j/k move    K kill proc   R clean job   P purge project",
-             "j/k 移動    K プロセス終了   R job 整理   P project 削除"),
+ "menu1o":  ("j/k 移動   i 詳情   K 終止程序   R 清 job   P 清空 project",
+             "j/k move   i info   K kill proc   R clean job   P purge project",
+             "j/k 移動   i 詳細   K プロセス終了   R job 整理   P project 削除"),
  "menu2o":  ("o 回 session   r 重掃   L 語言   q 離開", "o back   r rescan   L lang   q quit",
              "o 戻る   r 再スキャン   L 言語   q 終了"),
  # ── 一般訊息 ──
@@ -285,6 +285,24 @@ STR = {
               "R で job を削除（会話は影響なし）"),
  "d_nojob2": ("job       無（已 rm 或非背景 session）", "job       none (removed, or not a background session)",
               "job       なし（rm 済みか非バックグラウンド）"),
+ "d_pid": ("pid", "pid", "pid"), "d_ppid": ("父程序", "Parent", "親プロセス"),
+ "d_tty": ("tty", "tty", "tty"), "d_why": ("判定理由", "Why", "判定理由"),
+ "d_cmd": ("指令列", "Command", "コマンド"),
+ "d_sid": ("sessionId", "sessionId", "sessionId"),
+ "d_dir": ("目錄", "Directory", "ディレクトリ"),
+ "d_mem": ("memory/", "memory/", "memory/"),
+ "d_has": ("有（會被一起刪）", "yes (deleted with it)", "あり（一緒に削除）"),
+ "d_o_proc": ("殘留程序", "Leftover process", "残留プロセス"),
+ "d_o_job": ("孤兒 job", "Orphan job", "孤児 job"),
+ "d_o_proj": ("空 project", "Empty project", "空 project"),
+ "d_pressk": ("按 K 終止這個程序（送 SIGTERM）",
+               "Press K to terminate this process (SIGTERM)",
+               "K でこのプロセスを終了（SIGTERM）"),
+ "d_pressp": ("按 P 清除這個 project（連按兩次）",
+               "Press P to purge this project (press twice)",
+               "P でこの project を削除（2 回押し）"),
+ "d_plan": ("官方 purge 的計畫（原文）：", "Official purge plan (verbatim):",
+             "公式 purge のプラン（原文）："),
  "d_close": ("按任意鍵關閉", "Press any key to close", "任意のキーで閉じる"),
  # 回收桶
  "tr_empty": ("回收桶是空的", "Trash is empty", "ゴミ箱は空です"),
@@ -1486,9 +1504,54 @@ class UI:
             self.put(y0 + 1 + i, x0 + 2, fit(l, bw - 4))
 
     # ---------- 動作 ----------
+    def act_detail_orphan(self):
+        """殘留檢視的 `i`。三種列各有各的欄位，共用同一個覆蓋層。"""
+        it = self.current()
+        if not it:
+            return
+        w = 12
+        kind = it.get("type")
+        if kind == "job":
+            lines = [t("d_o_job"), "",
+                     f"{fit(t('d_jobid'), w)} {it['job']}",
+                     f"{fit(t('d_state'), w)} {it['state']}"
+                     + (f"  ·  {it['detail']}" if it.get("detail") else ""),
+                     f"{fit(t('d_sid'), w)} {it.get('sessionId') or t('d_none')}",
+                     f"{fit(t('d_created'), w)} {(it.get('createdAt') or '')[:19].replace('T', ' ') or '-'}",
+                     f"{fit(t('d_size'), w)} {it['size']} bytes",
+                     f"{fit(t('d_wt'), w)} {it.get('worktree') or t('d_none')}",
+                     f"{fit(t('d_intent'), w)} {(it.get('intent') or '-')[:56]}",
+                     f"{fit(t('d_dir'), w)} {it.get('path') or '-'}",
+                     "", f"{fit(t('d_why'), w)} {it['why']}",
+                     "", t("d_pressr")]
+        elif kind == "project":
+            lines = [t("d_o_proj"), "",
+                     f"{fit(t('d_dir'), w)} {it['dir']}",
+                     f"{fit(t('d_cwd'), w)} {it['cwd'] or t('d_none')}",
+                     f"{fit(t('d_size'), w)} {it['size']} bytes",
+                     f"{fit(t('d_mem'), w)} {t('d_has') if it['mem'] else t('d_none')}",
+                     "", f"{fit(t('d_why'), w)} {it['why']}"]
+            if it["cwd"]:
+                lines += ["", t("d_plan")] + ["  " + l for l in purge_plan(it["cwd"])]
+                lines += ["", t("d_pressp")]
+            else:
+                lines += [""] + dwrap(t("p_nocwd"), 76)
+        else:
+            lines = [t("d_o_proc"), "",
+                     f"{fit(t('d_pid'), w)} {it['pid']}",
+                     f"{fit(t('d_ppid'), w)} {it['ppid']}",
+                     f"{fit(t('d_tty'), w)} {it['tty'] or '-'}",
+                     "", f"{fit(t('d_why'), w)} {it['why']}",
+                     "", t("d_cmd")] + ["  " + l for l in dwrap(it["cmd"], 76)]
+            lines += ["", t("d_pressk")]
+        self.detail = lines + ["", t("d_close")]
+
     def act_detail(self):
+        if self.mode == "orphans":
+            self.act_detail_orphan()
+            return
         r = self.current()
-        if not r or self.mode != "sessions":
+        if not r:
             return
         tgt = delete_targets(r, self.rows)
         hh = history_hits(r["uuid"])
