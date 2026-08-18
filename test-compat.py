@@ -18,7 +18,7 @@ import sys
 # 對「載入一個小模組」而言快取毫無效益，關掉以保持目錄乾淨。
 sys.dont_write_bytecode = True
 
-import argparse, importlib.util, json, os, pathlib, re, shutil, subprocess, time
+import argparse, importlib.util, json, os, pathlib, re, shutil, subprocess, tempfile, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
@@ -712,6 +712,66 @@ def t_restore_contained():
     return PASS, "絕對路徑、.. 與含分隔符的名稱都被擋下"
 
 
+@check("P 會備份官方計畫列出的每一個目錄", "巢狀 project 會被無備份地刪掉")
+def t_purge_backs_up_plan():
+    """`claude project purge <路徑>` 對路徑是**遞迴**的：給它家目錄，
+    底下每一個 project 都會被刪。所以備份必須以官方計畫為準，
+    不能只備份自己算得出來的那一個目錄。
+
+    這正是實際出事的形狀——使用者對家目錄按 P，26 個 session 的 project
+    被官方指令刪掉，而回收桶裡只有一個目錄。計畫早就列出來了，程式沒讀。
+    """
+    m = load_tool()
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    keep = (m.CLAUDE, m.HIST, m.purge_plan, m.subprocess)
+    try:
+        for name in ("A", "B", "C"):
+            d = tmp / "projects" / name
+            d.mkdir(parents=True)
+            (d / f"{name}.jsonl").write_text("{}", encoding="utf-8")
+        m.CLAUDE = tmp
+        m.HIST = tmp / "history.jsonl"
+        m.HIST.write_text("", encoding="utf-8")
+        plan = [f"  dir:    {tmp/'projects'/n}" for n in ("A", "B", "C")]
+
+        calls = []
+
+        class FakeProc:
+            returncode, stdout, stderr = 0, "", ""
+
+        class FakeSub:
+            @staticmethod
+            def run(cmd, **kw):
+                calls.append(cmd)
+                return FakeProc()
+
+        # 1) 計畫列三個目錄 → 三個都要進回收桶
+        m.purge_plan = lambda cwd: plan
+        m.subprocess = FakeSub
+        dest = tmp / "trash"; dest.mkdir()
+        ok, msg = m.purge_project({"cwd": "/x", "dir": str(tmp/"projects"/"A")}, dest)
+        if not ok:
+            return FAIL, f"purge_project 失敗：{msg}"
+        missing = [n for n in ("A", "B", "C")
+                   if not (dest / "projects" / n / f"{n}.jsonl").exists()]
+        if missing:
+            return FAIL, f"計畫列了 A/B/C，回收桶卻沒有 {'/'.join(missing)}"
+        if not calls:
+            return FAIL, "沒有真的呼叫 claude project purge"
+
+        # 2) 讀不到計畫 → 中止，且不得呼叫 purge
+        calls.clear()
+        m.purge_plan = lambda cwd: []
+        dest2 = tmp / "trash2"; dest2.mkdir()
+        ok2, msg2 = m.purge_project({"cwd": "/x", "dir": str(tmp/"projects"/"A")}, dest2)
+        if ok2 or calls:
+            return FAIL, "計畫讀不到時仍然動手了"
+    finally:
+        m.CLAUDE, m.HIST, m.purge_plan, m.subprocess = keep
+        shutil.rmtree(tmp, ignore_errors=True)
+    return PASS, "三個目錄全部備份；讀不到計畫則中止"
+
+
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
 def t_load():
     m = load_tool()
@@ -869,7 +929,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_purge_gate, t_restore_contained, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_purge_gate, t_purge_backs_up_plan, t_restore_contained, t_load):
         fn()
 
     if a.live:

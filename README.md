@@ -178,7 +178,12 @@ In the grouped view (`Tab`), putting the cursor on a **group header** and pressi
 **every conversation in that project**. It is the most destructive action in the tool, so the
 confirmation is heavier than `d`'s:
 
-1. **Any running session in the group refuses the whole operation** — stop it with `K` first
+0. ⚠️ **The official `purge` is recursive over the path** — press it on `/Users/you` and
+   **every** project under your home directory goes. The confirmation lists those
+   collaterally affected projects separately, and the backup covers **every directory the
+   official `--dry-run` names**, not just the one you selected
+1. **Any running session refuses the whole operation** — including sessions in the
+   collaterally affected projects — stop it with `K` first
 2. The first `P` opens a full-screen list **naming every session that would be deleted**
    (a count-only confirmation once led to twelve transcripts being deleted by mistake) and
    pastes the **verbatim output** of `claude project purge --dry-run`, so what gets deleted is

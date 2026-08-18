@@ -212,6 +212,18 @@ STR = {
                "Press P again to confirm",
                "⚠ claude project purge -y {p} —— memory/ と ~/.claude.json の項目も削除"
                "（信頼と allowedTools は再回答）。ディレクトリは先にゴミ箱へ退避。もう一度 P で確定"),
+ "p_noplan": ("⛔ 讀不到官方 purge 的計畫，已中止 —— 不確定會刪掉什麼就不動手",
+               "⛔ Could not read the official purge plan; aborted — nothing is deleted "
+               "when it is unclear what would go",
+               "⛔ 公式 purge のプランを取得できないため中止 —— 何が消えるか不明なら実行しません"),
+ "pg_nested":("⚠⚠ 這個路徑底下還有 {n} 個 project 會被「一起」刪掉"
+              "（官方 purge 對路徑是遞迴的）：",
+               "⚠⚠ {n} more project(s) UNDER this path will be deleted as well "
+               "(the official purge is recursive over the path):",
+               "⚠⚠ このパスの配下にある {n} 件の project も「まとめて」削除されます"
+               "（公式 purge はパスに対して再帰的）："),
+ "pg_nested_n":("      {p}   {n} 個 session", "      {p}   {n} session(s)",
+                "      {p}   {n} 件の session"),
  "p_ok":     ("已清除 project {p}（備份在 {b}）", "Purged project {p} (backup in {b})",
                "project {p} を削除しました（バックアップ：{b}）"),
  "p_fail":   ("claude project purge 失敗：{e}", "claude project purge failed: {e}",
@@ -908,6 +920,25 @@ def purge_plan(cwd):
         return [f"(dry-run failed: {e})"]
 
 
+def purge_targets(cwd):
+    """從 `--dry-run` 的計畫裡解析出「會被刪掉的路徑」。
+
+    這是這個工具最重要的一次「讀官方輸出」——因為 **purge 對路徑是遞迴的**：
+    `claude project purge /Users/liuken` 會把整個家目錄底下**每一個** project
+    一起刪掉，不是只刪 `-Users-liuken` 那一個目錄。
+
+    先前這裡只備份自己算得出來的那一個目錄，結果使用者對家目錄按了 P，
+    26 個 session 的 project 被官方指令直接刪掉、而回收桶裡沒有備份。
+    計畫早就把每一行都列出來了，程式卻沒有讀。
+    """
+    out = []
+    for line in purge_plan(cwd):
+        m = re.match(r"\s*dir:\s+(/.+?)\s*$", line)
+        if m:
+            out.append(pathlib.Path(m.group(1)))
+    return out
+
+
 def purge_project(item, dest):
     """交給官方的 `claude project purge -y <cwd>`。
 
@@ -922,10 +953,22 @@ def purge_project(item, dest):
     """
     if not item.get("cwd"):
         return False, t("p_nocwd")
-    src = pathlib.Path(item["dir"])
+    targets = purge_targets(item["cwd"])
+    if not targets:                       # 讀不到計畫就不動手——寧可不刪，也不要無備份地刪
+        return False, t("p_noplan")
     try:
-        if src.is_dir():
-            shutil.copytree(src, dest / src.relative_to(CLAUDE), dirs_exist_ok=True)
+        for src in targets:
+            if not src.exists():
+                continue
+            try:
+                rel = src.relative_to(CLAUDE)
+            except ValueError:            # 計畫列到 ~/.claude 之外，不該發生
+                continue
+            if src.is_dir():
+                shutil.copytree(src, dest / rel, dirs_exist_ok=True)
+            else:
+                (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dest / rel)
         if HIST.exists():
             shutil.copy2(HIST, dest / f"history.jsonl.before-{time.strftime('%H%M%S')}")
         r = subprocess.run(["claude", "project", "purge", "-y", item["cwd"]],
@@ -1806,7 +1849,11 @@ class UI:
         if not cwd.startswith("/"):
             self.msg = t("pg_nocwd")
             return
-        live = [r for r in rows if r["pid"]]
+        # 官方 purge 對路徑是遞迴的：對 /Users/liuken 按下去，底下每一個 project
+        # 都會被刪。所以「這一組有沒有人在跑」不夠，要問「計畫涵蓋的所有 project」。
+        plan_dirs = {d for d in purge_targets(cwd) if d.parent == PROJECTS}
+        hit = [r for r in self.rows if r["proj"] in plan_dirs] or rows
+        live = [r for r in hit if r["pid"]]
         if live:
             self.msg = t("pg_run", n=len(live))
             return
@@ -1816,8 +1863,17 @@ class UI:
             names = [f"  · {display_name(r)}" for r in rows[:10]]
             if len(rows) > 10:
                 names.append(t("pg_more", n=len(rows) - 10))
+            extra = sorted(plan_dirs - {rows[0]["proj"]})
+            nested = []
+            if extra:
+                nested = ["", t("pg_nested", n=len(extra))]
+                for d in extra[:10]:
+                    n = sum(1 for r in self.rows if r["proj"] == d)
+                    nested.append(t("pg_nested_n", p=d.name, n=n))
+                if len(extra) > 10:
+                    nested.append(t("pg_more", n=len(extra) - 10))
             self.detail = ([t("pg_title"), "", cwd, "",
-                            t("pg_n", n=len(rows))] + names
+                            t("pg_n", n=len(rows))] + names + nested
                            + [""] + dwrap(t("pg_also"), 76) + dwrap(t("pg_backup"), 76)
                            + ["", t("pg_plan")]
                            + ["  " + l for l in purge_plan(cwd)]
