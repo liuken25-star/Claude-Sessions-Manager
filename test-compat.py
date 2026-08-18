@@ -620,9 +620,9 @@ def t_purge_gate():
     return PASS, "一按只確認、二按才執行、執行中則拒絕"
 
 
-@check("殘留檢視的 i 詳細面板（三型三語）", "殘留檢視按 i 沒反應或標籤被截斷")
+@check("i 詳細面板（殘留三型＋分組 project × 三語）", "按 i 沒反應或標籤被截斷")
 def t_detail_orphan():
-    """三種殘留列在三語下都要產得出詳細面板，而且標籤欄不能被截掉。
+    """殘留三型與分組檢視的群組標題列，在三語下都要產得出面板、標籤不被截掉。
 
     標籤是 `fit(label, 12)` 排出來的，日文標籤最長——某個新標籤超過 12 欄時
     會被截成「親プロセ…」，而中英文永遠看不到。
@@ -640,37 +640,51 @@ def t_detail_orphan():
         def erase(self): pass
         def refresh(self): pass
 
+    rows = m.load()
     orig, bad, made = m.purge_plan, [], 0
     m.purge_plan = lambda cwd: ["(plan)"]
+
+    def probe(tag, setup):
+        """建 UI、按 i、檢查面板。回傳是否算一次有效產出。"""
+        nonlocal made
+        ui = m.UI.__new__(m.UI)
+        ui.s = FakeScr(); ui.rows = rows; ui.orph = fake; ui.mode = "orphans"
+        ui.sel = 0; ui.top = 0; ui.query = ""; ui.searching = False
+        ui.editing_days = False; ui.daybuf = ""; ui.msg = ""; ui.detail = None
+        ui.pending_delete = ui.pending_kill = ui.pending_rm = None
+        ui.pending_purge = None; ui.picked = set()
+        ui.grouped = False; ui.collapsed = set()
+        setup(ui)
+        ui.act_detail()
+        if not ui.detail:
+            bad.append(f"{tag}:空面板")
+            return
+        made += 1
+        for line in ui.detail:
+            if "…" in line[:12]:
+                bad.append(f"{tag}:{line[:12]!r}")
+                return
+
     try:
         for lang in ("zh", "en", "ja"):
             m.LANG = lang
             for i, it in enumerate(fake):
-                ui = m.UI.__new__(m.UI)
-                ui.s = FakeScr(); ui.rows = []; ui.orph = fake; ui.mode = "orphans"
-                ui.sel = i; ui.top = 0; ui.query = ""; ui.searching = False
-                ui.editing_days = False; ui.daybuf = ""; ui.msg = ""; ui.detail = None
-                ui.pending_delete = ui.pending_kill = ui.pending_rm = None
-                ui.pending_purge = None; ui.picked = set()
-                ui.grouped = False; ui.collapsed = set()
-                ui.act_detail()
-                if not ui.detail:
-                    bad.append(f"{lang}/{it['type']}:空面板")
-                    continue
-                made += 1
-                for line in ui.detail:
-                    head = line[:12]
-                    if "…" in head:
-                        bad.append(f"{lang}/{it['type']}:{head!r}")
-                        break
+                probe(f"{lang}/{it['type']}", lambda ui, i=i: setattr(ui, "sel", i))
+            if rows:                              # 分組檢視的群組標題列
+                def on_header(ui):
+                    ui.mode = "sessions"; ui.grouped = True
+                    ui.sel = next((k for k, e in enumerate(ui.display())
+                                   if e[0] == "header"), 0)
+                probe(f"{lang}/group", on_header)
     finally:
         m.purge_plan = orig
         m.LANG = "zh"
     if bad:
         return FAIL, "、".join(bad[:3])
-    if made != 9:
-        return FAIL, f"斷言空轉：三語 × 三型只產出 {made}/9 個面板"
-    return PASS, "九種組合皆有面板、標籤未被截斷"
+    want = 9 + (3 if rows else 0)
+    if made != want:
+        return FAIL, f"斷言空轉：只產出 {made}/{want} 個面板"
+    return PASS, f"{want} 種組合皆有面板、標籤未被截斷"
 
 
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")

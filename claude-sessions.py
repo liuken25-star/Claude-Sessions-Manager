@@ -285,6 +285,15 @@ STR = {
               "R で job を削除（会話は影響なし）"),
  "d_nojob2": ("job       無（已 rm 或非背景 session）", "job       none (removed, or not a background session)",
               "job       なし（rm 済みか非バックグラウンド）"),
+ "d_p_title": ("project", "project", "project"),
+ "d_nsess": ("session 數", "Sessions", "session 数"),
+ "d_span": ("活動區間", "Activity", "活動期間"),
+ "d_conf": ("設定條目", "Config entry", "設定項目"),
+ "d_conf_y": ("有（信任狀態、allowedTools）", "yes (trust, allowedTools)",
+               "あり（信頼・allowedTools）"),
+ "d_slist": ("底下的 session：", "Sessions in it:", "含まれる session："),
+ "d_soon_n": ("{n} 條將於 7 天內自動刪除", "{n} expiring within 7 days",
+               "{n} 件が 7 日以内に自動削除"),
  "d_pid": ("pid", "pid", "pid"), "d_ppid": ("父程序", "Parent", "親プロセス"),
  "d_tty": ("tty", "tty", "tty"), "d_why": ("判定理由", "Why", "判定理由"),
  "d_cmd": ("指令列", "Command", "コマンド"),
@@ -1504,6 +1513,46 @@ class UI:
             self.put(y0 + 1 + i, x0 + 2, fit(l, bw - 4))
 
     # ---------- 動作 ----------
+    def act_detail_project(self, cwd, stat):
+        """分組檢視中對群組標題列按 `i`：整個 project 的概況。
+
+        單看一條 session 看不出「這個 project 佔了多少、還有沒有人在跑、
+        清掉會連什麼一起走」——那些是 project 層的問題，答案在這裡。
+        """
+        rows = [r for r in self.items()
+                if (r["cwd"] or f"({r['proj'].name})") == cwd]
+        if not rows:
+            return
+        w, proj = 12, rows[0]["proj"]
+        mem = proj / "memory"
+        memsz = sum(f.stat().st_size for f in mem.rglob("*") if f.is_file()) if mem.is_dir() else 0
+        days, _ = read_cleanup_days()
+        soon = [r for r in rows if days_left(r["mtime"], days) <= 7]
+        lo, hi = min(r["mtime"] for r in rows), max(r["mtime"] for r in rows)
+        fmt = "%Y-%m-%d %H:%M"
+        lines = [t("d_p_title"), "",
+                 f"{fit(t('d_cwd'), w)} {cwd}",
+                 f"{fit(t('d_dir'), w)} {proj}",
+                 f"{fit(t('d_nsess'), w)} {stat['n']}"
+                 + (f"　·　{t('d_running')} {stat['live']}" if stat["live"] else ""),
+                 f"{fit(t('d_size'), w)} {stat['size'] // 1024} KB",
+                 f"{fit(t('d_mem'), w)} " + (f"{memsz // 1024} KB" if memsz else t("d_none")),
+                 f"{fit(t('d_conf'), w)} "
+                 + (t("d_conf_y") if cwd in project_cwds().values() else t("d_none")),
+                 f"{fit(t('d_span'), w)} {time.strftime(fmt, time.localtime(lo))}"
+                 f"  →  {time.strftime(fmt, time.localtime(hi))}",
+                 f"{fit(t('d_autodel'), w)}{t('t_ret', d=days, tag='').strip()}"
+                 + (t("sep") + t("d_soon_n", n=len(soon)) if soon else ""),
+                 "", t("d_slist")]
+        for r in sorted(rows, key=lambda x: x["mtime"], reverse=True)[:10]:
+            lines.append(f"  {'●' if r['pid'] else ' '} {r['uuid'][:8]}  "
+                         f"{fit(display_name(r), 34)} {rfit(str(r['size'] // 1024) + 'K', 8)}"
+                         f"{rfit(ago(r['mtime']), 10)}")
+        if len(rows) > 10:
+            lines.append(t("pg_more", n=len(rows) - 10))
+        lines += ["", t("d_pressp"), "", t("d_close")]
+        self.detail = lines
+
     def act_detail_orphan(self):
         """殘留檢視的 `i`。三種列各有各的欄位，共用同一個覆蓋層。"""
         it = self.current()
@@ -1549,6 +1598,10 @@ class UI:
     def act_detail(self):
         if self.mode == "orphans":
             self.act_detail_orphan()
+            return
+        d = self.display()
+        if self.grouped and 0 <= self.sel < len(d) and d[self.sel][0] == "header":
+            self.act_detail_project(d[self.sel][1], d[self.sel][2])
             return
         r = self.current()
         if not r:
