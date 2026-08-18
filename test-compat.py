@@ -386,6 +386,76 @@ def t_widths_tui():
                                          if not bad else "寬度不一致 " + "、".join(bad))
 
 
+@check("TUI 分組標題列不黏連（攔截 put）", "分組檢視路徑與統計字串黏在一起")
+def t_widths_group():
+    """分組模式的標題列，路徑欄與統計欄之間必須至少有一格空白。
+
+    這一列不能沿用「所有列同寬」那道斷言——標題列本來就跟資料列不同寬。
+    真正的不變量是「兩個欄位不可貼在一起」，所以改驗欄位邊界。
+
+    路徑用合成值而非現場資料：這個 bug 只在「路徑剛好填滿欄寬」時現形，
+    靠本機恰好有那種長度的目錄來觸發，等於把檢查的成敗交給環境。
+    最後另外斷言「確實有一列是填滿的」，否則這道檢查會安靜地空轉通過。
+    """
+    m = load_tool()
+    rows = m.load()
+    if not rows:
+        return SKIP, "本機無 session"
+
+    W = 45                                   # 與 draw() 的 fit(it, 45) 對應
+    base = rows[0]
+    paths = ["/" + "a" * (W - 1),            # 剛好填滿（ASCII）
+             "/" + "b" * (W * 2),            # 溢出，會被截成 …
+             "/" + "中" * ((W - 1) // 2),    # 剛好填滿（寬字元）
+             "/short"]                       # 未滿，本來就有 padding
+    fake = []
+    for i, cwd in enumerate(paths):
+        r = dict(base); r["cwd"] = cwd; r["mtime"] = base["mtime"] - i
+        fake.append(r)
+
+    height = len(fake) * 2 + m.CHROME_ROWS + 1
+
+    class FakeScr:
+        def getmaxyx(self): return (height, 120)
+        def erase(self): pass
+        def refresh(self): pass
+
+    bad, filled = [], 0
+    for lang in ("zh", "en", "ja"):
+        m.LANG = lang
+        pre, _, post = m.STR["grp"][m.LANGS.index(lang)].partition("{n}")
+        pat = re.escape(pre) + r"\d+" + re.escape(post)
+
+        ui = m.UI.__new__(m.UI)
+        ui.s = FakeScr(); ui.rows = fake; ui.orph = []
+        ui.mode = "sessions"; ui.sel = 0; ui.top = 0; ui.query = ""; ui.searching = False
+        ui.editing_days = False; ui.daybuf = ""; ui.msg = ""; ui.detail = None
+        ui.pending_delete = ui.pending_kill = ui.pending_rm = None
+        ui.picked = set(); ui.grouped = True; ui.collapsed = set()
+        drawn = {}
+        ui.put = lambda y, x, txt, a=0: drawn.__setitem__(y, drawn.get(y, "") + txt)
+        ui.draw()
+
+        for y, line in sorted(drawn.items()):
+            if "▾" not in line and "▸" not in line:
+                continue
+            hits = list(re.finditer(pat, line))
+            if not hits:
+                continue
+            i = hits[-1].start()
+            if i and line[i - 1] != " ":
+                bad.append(f"{lang}:{line[max(0, i - 12):i + 6]!r}")
+            # 路徑欄填滿的那幾列才是這道檢查的標的
+            if line[max(0, i - 2):i - 1] != " ":
+                filled += 1
+    m.LANG = "zh"
+    if bad:
+        return FAIL, "路徑與統計黏連 " + "、".join(bad[:3])
+    if not filled:
+        return FAIL, "斷言空轉：沒有任何一列的路徑欄是填滿的"
+    return PASS, f"zh / en / ja 三語欄位邊界正常（{filled} 列為填滿情境）"
+
+
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
 def t_load():
     m = load_tool()
@@ -543,7 +613,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_widths, t_widths_tui, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_widths, t_widths_tui, t_widths_group, t_load):
         fn()
 
     if a.live:

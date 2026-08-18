@@ -1205,7 +1205,8 @@ class UI:
             kind, it, stat = ent
             if kind == "header":
                 arrow = "▸" if it in self.collapsed else "▾"
-                line = (f" {arrow} {fit(it, 46)}" + t("grp", n=stat["n"])
+                # fit() 回滿 45 格後補一格空白：路徑填滿時才不會跟統計字串黏在一起
+                line = (f" {arrow} {fit(it, 45)} " + t("grp", n=stat["n"])
                         + f"{stat['size']//1024:>8} KB"
                         + (t("grp_live", n=stat["live"]) if stat["live"] else ""))
                 self.put(y, 0, line, attr | curses.A_BOLD)
