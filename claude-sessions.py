@@ -1001,6 +1001,13 @@ class UI:
             except curses.error:
                 pass
 
+    def put_center(self, y, text, attr=0):
+        """置中寫入一整列：用顯示寬度算左邊距，右側交給 put() 補滿，
+        反白底色因此仍鋪滿整行（CJK 是雙寬，不能用 len()）。"""
+        w = self.s.getmaxyx()[1]
+        pad = max(0, (w - 1 - dwidth(text)) // 2)
+        self.put(y, 0, " " * pad + text, attr)
+
     def draw(self):
         self.s.erase()
         h, w = self.s.getmaxyx()
@@ -1032,7 +1039,7 @@ class UI:
             nj = len(self.orph) - np_
             title = (f" claude-sessions  ·  Claude Code {claude_version()}   "
                      + t("t_orph", n=len(self.orph), p=np_, j=nj) + " ")
-        self.put(0, 0, title, curses.A_REVERSE | curses.A_BOLD)
+        self.put_center(0, title.strip(), curses.A_REVERSE | curses.A_BOLD)
 
         # 欄位標題
         if self.mode == "sessions":
@@ -1085,8 +1092,11 @@ class UI:
             self.put(h - 3, 0, self.msg, curses.A_BOLD)
         k1, k2 = ((t("menu1"), t("menu2")) if self.mode == "sessions"
                   else (t("menu1o"), t("menu2o")))
-        self.put(h - 2, 0, k1, curses.A_REVERSE)
-        self.put(h - 1, 0, k2, curses.A_REVERSE)
+        # 兩列選單以「整塊」置中：共用同一個左緣（取較寬那列計算），
+        # 各自置中會讓兩列左緣參差不齊。
+        pad = " " * max(0, (w - 1 - max(dwidth(k1), dwidth(k2))) // 2)
+        self.put(h - 2, 0, pad + k1, curses.A_REVERSE)
+        self.put(h - 1, 0, pad + k2, curses.A_REVERSE)
 
         if self.detail:
             self.draw_overlay(self.detail)
