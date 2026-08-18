@@ -1350,6 +1350,17 @@ class UI:
     def run(self):
         curses.curs_set(0)
         self.s.keypad(True)
+        # 讓終端機自己的背景透出來。不呼叫這兩行的話，ncurses 會用它內建的
+        # 預設色對填滿整個畫面——看起來就是「明明沒設底色卻有底色」，
+        # 而且不是終端機主題的顏色。use_default_colors() 讓 -1 代表「終端機預設」。
+        try:
+            curses.start_color()
+            curses.use_default_colors()
+            curses.init_pair(1, -1, -1)
+            self.s.bkgd(" ", curses.color_pair(1))
+        except curses.error:
+            pass                                  # 終端機不支援顏色就維持原樣
+
         while True:
             self.draw()
             # get_wch() 對可見字元回傳 str（含中日韓多位元組），特殊鍵回傳 int。
