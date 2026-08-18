@@ -118,6 +118,7 @@ TUI 裡按 **`T`** 循環切換並存檔（與 `L` 同一個設定檔）。
 | `d` | 刪除 session（**連按兩次**確認，支援批次） |
 | `K` | 停止：背景走 `claude stop`（保留對話），互動送 SIGTERM |
 | `R` | 清除 job（`claude rm`，**連按兩次**，對話不受影響） |
+| `P` | 清空已無 session 的 project（殘留檢視內，`claude project purge`，**連按兩次**） |
 | `y` | 複製 UUID（OSC 52，SSH／tmux 下都能進本地端剪貼簿） |
 | `c` | 修改 `cleanupPeriodDays` |
 | **`L`** | 循環切換介面語言（中文 → English → 日本語，選擇會記住） |
@@ -145,6 +146,25 @@ TUI 裡按 **`T`** 循環切換並存檔（與 `L` 同一個設定檔）。
 ~/.claude/plans/<slug>.md          （僅在沒有其他 session 共用該 slug 時）
 ~/.claude/history.jsonl            該 sessionId 的行（備份帶時間戳，見下）
 ```
+
+**不碰 project 本身**——`~/.claude/projects/<encoded-cwd>/` 這個目錄、它底下的
+`memory/`（project 層記憶，跨 session 共用）、以及 `~/.claude.json` 裡該 project
+的條目（信任狀態、`allowedTools`）都不屬於任何單一 session，刪 session 不該順手
+決定它們的去留。所以刪光一個 project 的 session 之後，會留下一個空目錄。
+
+那個空目錄會列在**殘留檢視（`o`）**裡，按 `P` 清除——實際動作交給官方的
+`claude project purge -y <cwd>`，因為它連 `~/.claude.json` 的條目和 `history.jsonl`
+裡該 project 的 prompt 一起處理，手改那個檔的風險遠高於呼叫它。
+同 `K` 用 `claude stop`、`R` 用 `claude rm` 的取捨。
+
+⚠️ `purge` **沒有回收桶、而且會連 `memory/` 一起刪**，所以本工具會先把 project
+目錄與 `history.jsonl` 複製進自己的回收桶再交出去。`~/.claude.json` 的條目**不備份**：
+那底下可能有 MCP 的 `env` 機密，不該被複製到另一個檔案裡——代價是下次進那個目錄
+要重新回答信任對話框。
+
+目錄名對非英數字元是**不可逆**的（`/home/liuken/LiuKen/日文` → `-home-liuken-LiuKen---`），
+而 `purge` 需要原始路徑，所以還原是拿 `~/.claude.json` 的 projects 鍵逐一編碼回去比對；
+撞名或查無此鍵時不猜，直接顯示訊息請你自己下指令。
 
 ### 回收桶（刪除可還原）
 
@@ -208,15 +228,15 @@ Claude Code 2.1.234
   ✓ claude stop 結束程序但保留 job                    job 保留、pid 消失，與假設一致
   ✓ claude rm 刪 job 但保留對話                       job 已刪、對話完好
 
-Claude Code 2.1.234　通過 22　失敗 0　略過 0
+Claude Code 2.1.234　通過 24　失敗 0　略過 0
 ```
 
-- **靜態 18 項**：唯讀 ＋ help 文字比對，不花額度、不寫任何檔
+- **靜態 20 項**：唯讀 ＋ help 文字比對，不花額度、不寫任何檔
 - **動態 4 項**（`--live`）：派一個拋棄式背景任務驗證 job 生命週期，結束後自動清除
 - 每項失敗都附「**影響什麼功能**」，直接指出要修哪裡
-- 四道防回歸斷言：**全檔未定義名稱掃描**（ast，不需 pyflakes）、
-  **`--list` 三語欄位對齊**、**TUI 三語欄位對齊**、**TUI 分組標題列欄位邊界**
-  （後兩者攔截 `put()`，不需 pty 或終端機模擬器）
+- 五道防回歸斷言：**全檔未定義名稱掃描**（ast，不需 pyflakes）、
+  **`--list` 三語欄位對齊**、**TUI 三語欄位對齊**、**TUI 分組標題列欄位邊界**、
+  **殘留檢視類型欄不黏連**（後三者攔截 `put()`，不需 pty 或終端機模擬器）
 - 每次執行把 Claude Code 版號連同逐項結果寫進 `test-compat-history.jsonl`，
   下次自動與「上一個不同版本」比對，只列出狀態改變的項目
 

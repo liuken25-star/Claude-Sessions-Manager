@@ -474,6 +474,63 @@ def t_widths_group():
                   f"（{filled} 列填滿情境，數量位數 {sorted(widths_seen)}）")
 
 
+@check("殘留檢視類型欄不黏連（攔截 put）", "殘留檢視的類型欄與下一欄黏在一起")
+def t_widths_orphan():
+    """殘留檢視三種列（程序／job／空 project）的類型欄後面必須有空白。
+
+    這一欄踩過同一個坑：日文的「プロセス」顯示寬度剛好等於欄寬，`fit()` 填滿之後
+    就跟 pid 黏在一起，而中英文因為字短永遠看不到。三種列各自不同寬，
+    所以驗的一樣是欄位邊界而非總寬。
+
+    資料是合成的：本機不見得三種殘留都有，靠現場資料會讓這道檢查時綠時空轉。
+    """
+    m = load_tool()
+    fake = [{"type": "proc", "pid": 4242, "tty": "", "cmd": "claude", "why": "x"},
+            {"type": "job", "job": "3cb79623", "state": "done", "size": 1, "why": "y"},
+            {"type": "project", "dir": "/x/-home-a", "cwd": "/home/a",
+             "mem": False, "size": 0, "why": "z"}]
+    keys = {"proc": "k_proc", "job": "k_job", "project": "k_proj"}
+    height = len(fake) + m.CHROME_ROWS + 1
+
+    class FakeScr:
+        def getmaxyx(self): return (height, 120)
+        def erase(self): pass
+        def refresh(self): pass
+
+    bad, seen = [], set()
+    for lang in ("zh", "en", "ja"):
+        m.LANG = lang
+        ui = m.UI.__new__(m.UI)
+        ui.s = FakeScr(); ui.rows = m.load(); ui.orph = fake; ui.mode = "orphans"
+        ui.sel = 0; ui.top = 0; ui.query = ""; ui.searching = False
+        ui.editing_days = False; ui.daybuf = ""; ui.msg = ""; ui.detail = None
+        ui.pending_delete = ui.pending_kill = ui.pending_rm = None
+        ui.pending_purge = None
+        ui.picked = set(); ui.grouped = False; ui.collapsed = set()
+        drawn = {}
+        ui.put = lambda y, x, txt, a=0: drawn.__setitem__(y, drawn.get(y, "") + txt)
+        ui.draw()
+        body = height - m.CHROME_ROWS
+        for y, line in sorted(drawn.items()):
+            if not 2 <= y <= 1 + min(len(fake), body):
+                continue
+            for kind, key in keys.items():
+                lbl = m.t(key)
+                i = line.find(lbl)
+                if i < 0:
+                    continue
+                seen.add((lang, kind))
+                if line[i + len(lbl):i + len(lbl) + 1] != " ":
+                    bad.append(f"{lang}/{kind}:{line[i:i + len(lbl) + 8]!r}")
+                break
+    m.LANG = "zh"
+    if bad:
+        return FAIL, "類型欄黏連 " + "、".join(bad[:3])
+    if len(seen) != 9:
+        return FAIL, f"斷言空轉：三語 × 三種列只畫到 {len(seen)}/9"
+    return PASS, "zh / en / ja × 程序 / job / project 九種組合皆有分隔"
+
+
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
 def t_load():
     m = load_tool()
@@ -631,7 +688,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_widths, t_widths_tui, t_widths_group, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_load):
         fn()
 
     if a.live:
