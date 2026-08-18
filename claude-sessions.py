@@ -52,6 +52,11 @@ DEFAULT_CLEANUP_DAYS = 30       # Claude Code 未設定時的預設保留天數
 # ───────────────────────── i18n ─────────────────────────
 # 介面語言。自動偵測自 LC_ALL / LC_MESSAGES / LANG，可用 --lang 或 TUI 的 L 鍵切換，
 # 選擇會存進 ~/.config/claude-sessions/config.json。註解與 docstring 維持中文（給維護者看）。
+# 畫面上非資料列的列數：標題列 + 欄位列 + 訊息列 + 兩列選單。
+# test-compat 的版面斷言會 import 這個常數來算資料列範圍——
+# 兩邊各寫一次的話，哪天頁尾行數變了斷言會靜默失準。
+CHROME_ROWS = 5
+
 LANGS = ("zh", "en", "ja")
 LANG_LABEL = {"zh": "中文", "en": "English", "ja": "日本語"}
 CONFIG = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or (pathlib.Path.home() / ".config")) \
@@ -1148,7 +1153,7 @@ class UI:
         entries = self.display()
         items = self.items()
         self.sel = max(0, min(self.sel, len(entries) - 1)) if entries else 0
-        body = h - 5
+        body = h - CHROME_ROWS
         if self.sel < self.top:
             self.top = self.sel
         elif self.sel >= self.top + body:

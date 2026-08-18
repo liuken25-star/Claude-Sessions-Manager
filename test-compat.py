@@ -354,8 +354,13 @@ def t_widths_tui():
     if len(rows) < 2:
         return SKIP, "session 太少，無法比對列寬"
 
+    # 假螢幕要高到容得下「全部」資料列，否則畫不下的列會被頁尾選單擠掉，
+    # 而頁尾本來就不該與表格同寬 —— 那會變成「session 多的機器永遠紅、
+    # 少的永遠綠」的環境相依誤報。高度足夠後，斷言也順便涵蓋所有列而非只有第一頁。
+    height = len(rows) + m.CHROME_ROWS + 1
+
     class FakeScr:
-        def getmaxyx(self): return (24, 120)
+        def getmaxyx(self): return (height, 120)
         def erase(self): pass
         def refresh(self): pass
 
@@ -371,7 +376,9 @@ def t_widths_tui():
         drawn = {}
         ui.put = lambda y, x, txt, a=0: drawn.__setitem__(y, drawn.get(y, "") + txt)
         ui.draw()
-        widths = {m.dwidth(v) for y, v in drawn.items() if 1 <= y <= 1 + len(rows)}
+        body = height - m.CHROME_ROWS            # 與 draw() 用同一個常數，不各寫一次
+        widths = {m.dwidth(v) for y, v in drawn.items()
+                  if 1 <= y <= 1 + min(len(rows), body)}
         if len(widths) != 1:
             bad.append(f"{lang}:{sorted(widths)}")
     m.LANG = "zh"
