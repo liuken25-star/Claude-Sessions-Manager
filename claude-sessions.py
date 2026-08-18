@@ -28,6 +28,7 @@ TUI 按鍵:
     o        切換「殘留」檢視（斷線殘留程序 ＋ 對不到 session 的孤兒 job）
     r        重新掃描
     L        切換介面語言（中文／English／日本語，選擇會記住）
+    T        切換配色主題（default／solarized／gruvbox／nord／dracula…，選擇會記住）
     q        離開
 """
 import argparse, curses, json, os, pathlib, re, shutil, subprocess, sys, time, unicodedata
@@ -99,9 +100,9 @@ STR = {
  "menu1":   ("Enter 開啟   n 新開   N 新開(不留)   i 詳情   Space 選取   a 全選",
              "Enter open   n new   N new(no save)   i info   Space select   a all",
              "Enter 開く   n 新規   N 新規(保存なし)   i 詳細   Space 選択   a 全選択"),
- "menu2":   ("Tab 分組    / 搜尋   d 刪除        K 停止   R 清 job    o 殘留   L 語言   q 離開",
-             "Tab group   / search  d delete      K stop   R clean job  o leftover  L lang  q quit",
-             "Tab グループ  / 検索   d 削除        K 停止   R job 整理   o 残留   L 言語   q 終了"),
+ "menu2":   ("Tab 分組    / 搜尋   d 刪除     K 停止   R 清 job   o 殘留   L 語言   T 主題   q 離開",
+             "Tab group  / search  d delete   K stop   R clean job  o leftover  L lang  T theme  q quit",
+             "Tab グループ / 検索   d 削除     K 停止   R job 整理  o 残留   L 言語   T テーマ  q 終了"),
  "menu1o":  ("j/k 移動    K 終止程序   R 清 job", "j/k move    K kill proc   R clean job",
              "j/k 移動    K プロセス終了   R job 整理"),
  "menu2o":  ("o 回 session   r 重掃   L 語言   q 離開", "o back   r rescan   L lang   q quit",
@@ -249,6 +250,11 @@ STR = {
  "h_lang":  ("介面語言，**只影響本次執行**；auto = 清除已存偏好。要永久改請在 TUI 按 L",
              "interface language, **this run only**; auto = clear saved preference. Press L in the TUI to make it stick",
              "表示言語（**今回のみ**）。auto = 保存済みの設定を消去。恒久的な変更は TUI の L キー"),
+ "themeset": ("主題：{v}", "Theme: {v}", "テーマ：{v}"),
+ "h_theme":  ("配色主題（**只影響本次執行**）；list = 列出全部。要永久改請在 TUI 按 T",
+              "color theme (**this run only**); list = show all. Press T in the TUI to make it stick",
+              "配色テーマ（**今回のみ**）。list = 一覧表示。恒久的な変更は TUI の T キー"),
+ "themes":   ("可用主題：", "Available themes: ", "利用可能なテーマ："),
  "lang_auto": ("已清除語言偏好，回到自動偵測：{v}", "Cleared saved language; auto-detecting: {v}",
                "言語設定を消去し自動判定に戻しました：{v}"),
  "h_trash": ("列出回收桶內容", "list trash contents", "ゴミ箱の内容を表示"),
@@ -311,6 +317,90 @@ def t(key, **kw):
         return key
     s = row[LANGS.index(LANG)]
     return s.format(**kw) if kw else s
+
+
+
+# ───────────────────────── 主題 ─────────────────────────
+# 每個主題給六個語意角色上色（xterm-256 索引）：
+#   bar 上下面板 · sel 游標列 · dim 次要文字 · run 執行中● · bgm 背景▪ · job 工單⚙
+# "default" 不指定任何顏色，完全用終端機自己的配色（透明）。
+# 終端機不足 256 色時自動退回不上色。
+THEMES = {
+    "default":         None,
+    "solarized-dark":  {"fg": 245, "bar_fg": 234, "bar_bg": 33,  "sel_bg": 236,
+                        "dim": 240, "run": 100, "bgm": 33,  "job": 136},
+    "solarized-light": {"fg": 66,  "bar_fg": 230, "bar_bg": 33,  "sel_bg": 254,
+                        "dim": 109, "run": 100, "bgm": 33,  "job": 136},
+    "gruvbox":         {"fg": 223, "bar_fg": 235, "bar_bg": 172, "sel_bg": 237,
+                        "dim": 245, "run": 106, "bgm": 72,  "job": 172},
+    "nord":            {"fg": 253, "bar_fg": 236, "bar_bg": 110, "sel_bg": 238,
+                        "dim": 239, "run": 108, "bgm": 110, "job": 222},
+    "dracula":         {"fg": 231, "bar_fg": 236, "bar_bg": 141, "sel_bg": 237,
+                        "dim": 61,  "run": 84,  "bgm": 141, "job": 228},
+    "one-dark":        {"fg": 145, "bar_fg": 236, "bar_bg": 75,  "sel_bg": 237,
+                        "dim": 241, "run": 114, "bgm": 75,  "job": 180},
+    "monokai":         {"fg": 231, "bar_fg": 235, "bar_bg": 197, "sel_bg": 237,
+                        "dim": 59,  "run": 148, "bgm": 197, "job": 186},
+}
+THEME_NAMES = tuple(THEMES)
+THEME = "default"
+
+P_BAR, P_SEL, P_DIM, P_RUN, P_BGM, P_JOB, P_BASE = 1, 2, 3, 4, 5, 6, 7
+_COLOR_OK = False
+
+
+def init_theme():
+    """建立色對。終端機不支援或主題為 default 時，全部退回終端機預設（透明）。"""
+    global _COLOR_OK
+    _COLOR_OK = False
+    try:
+        curses.start_color()
+        curses.use_default_colors()
+    except curses.error:
+        return
+    th = THEMES.get(THEME)
+    if not th or curses.COLORS < 256:
+        for pid in (P_BAR, P_SEL, P_DIM, P_RUN, P_BGM, P_JOB, P_BASE):
+            try: curses.init_pair(pid, -1, -1)
+            except curses.error: pass
+        return
+    pairs = {P_BASE: (th["fg"], -1), P_BAR: (th["bar_fg"], th["bar_bg"]),
+             P_SEL: (th["fg"], th["sel_bg"]), P_DIM: (th["dim"], -1),
+             P_RUN: (th["run"], -1), P_BGM: (th["bgm"], -1), P_JOB: (th["job"], -1)}
+    try:
+        for pid, (f, b) in pairs.items():
+            curses.init_pair(pid, f, b)
+        _COLOR_OK = True
+    except curses.error:
+        pass
+
+
+def cp(pid):
+    """取色對屬性；未啟用主題時回 0（不上色）。"""
+    return curses.color_pair(pid) if _COLOR_OK else 0
+
+
+def load_theme():
+    try:
+        v = json.loads(CONFIG.read_text(encoding="utf-8")).get("theme")
+        if v in THEMES:
+            return v
+    except Exception:
+        pass
+    return "default"
+
+
+def save_theme(v):
+    try:
+        CONFIG.parent.mkdir(parents=True, exist_ok=True)
+        d = {}
+        if CONFIG.exists():
+            try: d = json.loads(CONFIG.read_text(encoding="utf-8"))
+            except ValueError: d = {}
+        d["theme"] = v
+        CONFIG.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except Exception:
+        pass
 
 
 # ───────────────────────── settings.json：保留期 ─────────────────────────
@@ -1041,7 +1131,8 @@ class UI:
             nj = len(self.orph) - np_
             title = (f" claude-sessions  ·  Claude Code {claude_version()}   "
                      + t("t_orph", n=len(self.orph), p=np_, j=nj) + " ")
-        self.put_center(0, title.strip(), curses.A_REVERSE | curses.A_BOLD)
+        self.put_center(0, title.strip(), cp(P_BAR) | curses.A_BOLD
+                        | (curses.A_REVERSE if not _COLOR_OK else 0))
 
         # 欄位標題
         if self.mode == "sessions":
@@ -1052,14 +1143,16 @@ class UI:
                 hdr = "  " + hdr
         else:
             hdr = "   " + fit(t("c_kind"), 6) + fit(t("c_id"), 12) + fit(t("c_why"), 46)
-        self.put(1, 0, hdr, curses.A_DIM | curses.A_UNDERLINE)
+        self.put(1, 0, hdr, cp(P_DIM) | curses.A_DIM | curses.A_UNDERLINE)
 
         # 內容
         for i, ent in enumerate(entries[self.top:self.top + body]):
             y, idx = 2 + i, self.top + i
             # 不用 A_REVERSE：它會把整列填成色塊。游標改以粗體＋底線標示，
             # 主要內容區因此完全沒有底色。
-            attr = (curses.A_BOLD | curses.A_UNDERLINE) if idx == self.sel else 0
+            attr = ((cp(P_SEL) | curses.A_BOLD
+                     | (curses.A_UNDERLINE if not _COLOR_OK else 0))
+                    if idx == self.sel else 0)
             kind, it, stat = ent
             if kind == "header":
                 arrow = "▸" if it in self.collapsed else "▾"
@@ -1083,6 +1176,10 @@ class UI:
                 else:
                     line = f"   {fit(t('k_proc'),6)}{it['pid']:<12}{fit('tty ' + (it['tty'] or '?'), 12)}{fit(it['why'], 40)}"
             self.put(y, 0, line, attr)
+            if kind == "session" and _COLOR_OK and not attr:
+                for off, ch, pid_ in ((1, mark[0], P_RUN), (2, mark[1], P_BGM), (3, mark[2], P_JOB)):
+                    if ch.strip():
+                        self.put(y, off, ch, cp(pid_) | curses.A_BOLD)
 
         if not entries:
             self.put(3, 3, t("empty"), curses.A_DIM)
@@ -1099,8 +1196,9 @@ class UI:
         # 兩列選單以「整塊」置中：共用同一個左緣（取較寬那列計算），
         # 各自置中會讓兩列左緣參差不齊。
         pad = " " * max(0, (w - 1 - max(dwidth(k1), dwidth(k2))) // 2)
-        self.put(h - 2, 0, pad + k1, curses.A_REVERSE)
-        self.put(h - 1, 0, pad + k2, curses.A_REVERSE)
+        bar = cp(P_BAR) | (curses.A_REVERSE if not _COLOR_OK else 0)
+        self.put(h - 2, 0, pad + k1, bar)
+        self.put(h - 1, 0, pad + k2, bar)
 
         if self.detail:
             self.draw_overlay(self.detail)
@@ -1353,13 +1451,11 @@ class UI:
         # 讓終端機自己的背景透出來。不呼叫這兩行的話，ncurses 會用它內建的
         # 預設色對填滿整個畫面——看起來就是「明明沒設底色卻有底色」，
         # 而且不是終端機主題的顏色。use_default_colors() 讓 -1 代表「終端機預設」。
+        init_theme()
         try:
-            curses.start_color()
-            curses.use_default_colors()
-            curses.init_pair(1, -1, -1)
-            self.s.bkgd(" ", curses.color_pair(1))
+            self.s.bkgd(" ", cp(P_BASE))          # 底色交給主題；default 主題＝終端機自己的
         except curses.error:
-            pass                                  # 終端機不支援顏色就維持原樣
+            pass
 
         while True:
             self.draw()
@@ -1470,6 +1566,16 @@ class UI:
                     self.picked -= vis
                 else:
                     self.picked |= vis
+            elif c == ord("T"):
+                global THEME
+                THEME = THEME_NAMES[(THEME_NAMES.index(THEME) + 1) % len(THEME_NAMES)]
+                save_theme(THEME)
+                init_theme()
+                try:
+                    self.s.bkgd(" ", cp(P_BASE))
+                except curses.error:
+                    pass
+                self.msg = t("themeset", v=THEME)
             elif c == ord("L"):
                 global LANG
                 LANG = LANGS[(LANGS.index(LANG) + 1) % len(LANGS)]
@@ -1521,6 +1627,7 @@ def main():
     ap.add_argument("--cwd", metavar=t("h_kw"), help=t("h_cwd"))
     ap.add_argument("--entry", metavar=t("h_src"), help=t("h_entry"))
     ap.add_argument("--lang", choices=LANGS + ("auto",), help=t("h_lang"))
+    ap.add_argument("--theme", metavar="NAME", help=t("h_theme"))
     ap.add_argument("--trash", action="store_true", help=t("h_trash"))
     ap.add_argument("--restore", metavar=t("h_dir"), help=t("h_rest"))
     ap.add_argument("--cleanup-days", type=int, metavar="N",
@@ -1536,6 +1643,15 @@ def main():
         print(t("lang_auto", v=LANG_LABEL[LANG]))
     elif a.lang:
         LANG = a.lang                       # 只影響本次執行，不寫入設定
+
+    global THEME
+    THEME = load_theme()
+    if a.theme == "list":
+        print(t("themes") + ", ".join(THEME_NAMES)); return
+    if a.theme:
+        if a.theme not in THEMES:
+            sys.exit(t("themes") + ", ".join(THEME_NAMES))
+        THEME = a.theme                     # 只影響本次執行
 
     if a.trash:
         cli_trash(); return

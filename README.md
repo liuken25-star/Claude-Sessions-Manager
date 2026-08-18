@@ -62,6 +62,25 @@ cd Claude-Sessions-Manager
  Tab group   / search  d delete      K stop   R clean job  o leftover  L lang  q quit
 ```
 
+## 主題
+
+內建 8 種常見終端機配色，預設 `default`＝**完全不上色**，讓終端機自己的背景與主題透出來。
+
+| 主題 | |
+|---|---|
+| `default` | 透明（用你終端機的配色） |
+| `solarized-dark` / `solarized-light` | Solarized |
+| `gruvbox` · `nord` · `dracula` · `one-dark` · `monokai` | 常見深色主題 |
+
+```bash
+./claude-sessions.py --theme list      # 列出全部
+./claude-sessions.py --theme nord      # 只影響本次執行
+```
+
+TUI 裡按 **`T`** 循環切換並存檔（與 `L` 同一個設定檔）。
+主題替六個語意角色上色：上下面板、游標列、次要文字、以及三個狀態記號
+（`●` 執行中、`▪` 背景出身、`⚙` 有 job）。終端機不足 256 色時自動退回不上色。
+
 ## 用法
 
 ```bash
@@ -73,6 +92,7 @@ cd Claude-Sessions-Manager
 ./claude-sessions.py --entry sdk-cli        # 只列 claude -p 產生的
 ./claude-sessions.py --cleanup-days 3650    # 設定 transcript 保留天數
 ./claude-sessions.py --lang en              # 介面語言 zh / en / ja
+./claude-sessions.py --theme nord           # 配色主題（--theme list 看全部）
 ```
 
 非 TTY（管線、重導向）時自動退回 `--list`。
@@ -95,6 +115,7 @@ cd Claude-Sessions-Manager
 | `y` | 複製 UUID（OSC 52，SSH／tmux 下都能進本地端剪貼簿） |
 | `c` | 修改 `cleanupPeriodDays` |
 | **`L`** | 循環切換介面語言（中文 → English → 日本語，選擇會記住） |
+| **`T`** | 循環切換配色主題（8 種，選擇會記住） |
 | `o` / `r` / `q` | 殘留檢視／重新掃描／離開 |
 
 ### 狀態欄（三格，彼此獨立）
