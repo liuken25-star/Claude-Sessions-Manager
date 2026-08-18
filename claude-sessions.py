@@ -426,31 +426,50 @@ def history_filter_count(uuids):
     return n
 
 
-def history_filter(uuids):
-    """一次把多個 sessionId 的行從 history.jsonl 移除，回傳移除行數。
+TRASH = CLAUDE / ".trash"
 
-    批次刪除時必須只改寫一次：逐筆改寫不但是 O(檔案大小 × 筆數)，
-    每筆還會覆蓋掉同一個 .bak，等於備份形同虛設。
-    """
+
+def trash_dir():
+    """建立本次刪除的回收桶目錄，以時間戳命名。"""
+    d = TRASH / time.strftime("%Y%m%d-%H%M%S")
+    n, base = 1, d
+    while d.exists():
+        d = base.with_name(base.name + f"-{n}"); n += 1
+    d.mkdir(parents=True)
+    return d
+
+
+def move_to_trash(dest, path):
+    """把檔案／目錄搬進回收桶，保留相對 ~/.claude 的結構以便還原。"""
+    try:
+        rel = path.relative_to(CLAUDE)
+    except ValueError:
+        rel = pathlib.Path(path.name)
+    target = dest / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(path), str(target))
+    return rel
+
+
+def history_apply(uuids, dest):
+    """實際改寫 history.jsonl；被移除的行存進回收桶，備份檔帶時間戳不互相覆蓋。"""
     uuids = set(uuids)
     if not HIST.exists() or not uuids:
         return 0
-    keep, hit = [], 0
+    removed, keep = [], []
     for line in HIST.read_text(encoding="utf-8", errors="replace").splitlines():
         t = line.strip()
         if not t:
             continue
         try:
-            if json.loads(t).get("sessionId") in uuids:
-                hit += 1
-                continue
+            (removed if json.loads(t).get("sessionId") in uuids else keep).append(line)
         except ValueError:
-            pass
-        keep.append(line)
-    if hit:
-        shutil.copy2(HIST, HIST.with_name(HIST.name + ".bak"))
+            keep.append(line)
+    if removed:
+        shutil.copy2(HIST, dest / f"history.jsonl.before-{time.strftime('%H%M%S')}")
+        (dest / "history-removed.jsonl").write_text("\n".join(removed) + "\n", encoding="utf-8")
         HIST.write_text("\n".join(keep) + "\n", encoding="utf-8")
-    return hit
+    return len(removed)
 
 
 def delete_many(targets, others=None):
@@ -459,19 +478,31 @@ def delete_many(targets, others=None):
     回傳 (成功筆數, 移除路徑數, history 行數, 略過的, 失敗的[(row, 例外)])
     """
     ok, removed, skipped, errors, done = 0, 0, [], [], []
+    dest, manifest = trash_dir(), []
     for r in targets:
         if r.get("pid"):
             skipped.append(r)
             continue
         try:
+            moved = []
             for t in delete_targets(r, others):
-                shutil.rmtree(t) if t.is_dir() else t.unlink()
+                moved.append(str(move_to_trash(dest, t)))
                 removed += 1
+            manifest.append({"uuid": r["uuid"], "name": display_name(r),
+                             "cwd": r["cwd"], "paths": moved})
             done.append(r["uuid"])
             ok += 1
         except Exception as e:                    # 單筆失敗不影響其餘
             errors.append((r, e))
-    return ok, removed, history_filter(done), skipped, errors
+    hh = history_apply(done, dest) if done else 0
+    if done:
+        (dest / "manifest.json").write_text(json.dumps(
+            {"when": time.strftime("%Y-%m-%d %H:%M:%S"), "sessions": manifest,
+             "history_lines": hh,
+             "restore": "cp -a <本目錄>/projects <本目錄>/file-history … ~/.claude/  然後把 "
+                        "history-removed.jsonl 的內容併回 ~/.claude/history.jsonl"},
+            ensure_ascii=False, indent=2), encoding="utf-8")
+    return ok, removed, hh, skipped, errors
 
 
 # Claude Code 開出來的 shell 會帶這些執行期標記，子程序全部繼承。
@@ -565,6 +596,50 @@ def cli_list(rows, as_json=False):
     print(f"保留期 cleanupPeriodDays = {days} 天"
           + ("" if explicit else "（未設定，使用預設值）")
           + (f" —— ⚠ {len(soon)} 個 session 將在 7 天內被自動刪除" if soon else ""))
+
+
+def cli_trash():
+    """列出回收桶內容。"""
+    if not TRASH.is_dir() or not any(TRASH.iterdir()):
+        print("回收桶是空的"); return
+    for d in sorted(TRASH.iterdir()):
+        mf = d / "manifest.json"
+        try:
+            man = json.loads(mf.read_text(encoding="utf-8"))
+        except Exception:
+            print(f"  {d.name}  (無 manifest)"); continue
+        print(f"  {d.name}   {man['when']}   {len(man['sessions'])} 條"
+              + (f"   history {man['history_lines']} 行" if man.get("history_lines") else ""))
+        for x in man["sessions"]:
+            print(f"      {x['uuid'][:8]}  {x['name']}   {x.get('cwd','')}")
+    print(f"\n還原：./claude-sessions.py --restore <目錄名>")
+
+
+def cli_restore(name):
+    """把某次刪除的內容搬回原位，並把 history 行併回去。"""
+    d = TRASH / name
+    if not d.is_dir():
+        sys.exit(f"找不到 {d}")
+    back = 0
+    for src in d.rglob("*"):
+        if not src.is_file() or src.parent == d:
+            continue                                   # manifest / history 備份不還原到原位
+        rel = src.relative_to(d)
+        dst = CLAUDE / rel
+        if dst.exists():
+            print(f"  略過（原位已存在）: {rel}"); continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dst))
+        print(f"  還原 {rel}")
+        back += 1
+    hr = d / "history-removed.jsonl"
+    if hr.exists() and HIST.exists():
+        lines = [l for l in HIST.read_text(encoding="utf-8").splitlines() if l.strip()]
+        add = [l for l in hr.read_text(encoding="utf-8").splitlines() if l.strip() and l not in lines]
+        if add:
+            HIST.write_text("\n".join(lines + add) + "\n", encoding="utf-8")
+            print(f"  併回 history.jsonl {len(add)} 行")
+    print(f"\n完成：還原 {back} 個路徑。回收桶目錄保留在 {d}，確認無誤後可自行刪除。")
 
 
 def cli_orphans(items):
@@ -832,10 +907,13 @@ class UI:
             self.pending_delete = key
             paths = sum(len(delete_targets(r, self.rows)) for r in dead)
             hh = history_filter_count([r["uuid"] for r in dead])
-            self.msg = (f"⚠ 將刪除 {len(dead)} 個 session、共 {paths} 個路徑"
-                        + (f" + history.jsonl {hh} 行" if hh else "")
-                        + (f"（{len(alive)} 個執行中，將略過）" if alive else "")
-                        + "，無法復原 —— 再按一次 d 確認")
+            names = "、".join(f"{r['uuid'][:8]} {display_name(r)}" for r in dead[:4])
+            if len(dead) > 4:
+                names += f" …等 {len(dead)} 個"
+            self.msg = (f"⚠ 將刪除：{names}"
+                        + f"（共 {paths} 個路徑" + (f" + history {hh} 行" if hh else "") + "）"
+                        + (f"，{len(alive)} 個執行中會略過" if alive else "")
+                        + " —— 可從 ~/.claude/.trash 還原 —— 再按一次 d 確認")
             return
 
         ok, removed, hh, skipped, errors = delete_many(batch, self.rows)
@@ -1150,9 +1228,16 @@ def main():
     ap.add_argument("--json", action="store_true", help="以 JSON 輸出")
     ap.add_argument("--cwd", metavar="關鍵字", help="只列 cwd 含此字串的 session")
     ap.add_argument("--entry", metavar="來源", help="只列此 entrypoint（cli / claude-vscode …）")
+    ap.add_argument("--trash", action="store_true", help="列出回收桶內容")
+    ap.add_argument("--restore", metavar="目錄名", help="從回收桶還原某次刪除")
     ap.add_argument("--cleanup-days", type=int, metavar="N",
                     help="設定 settings.json 的 cleanupPeriodDays（最小 1）後結束")
     a = ap.parse_args()
+
+    if a.trash:
+        cli_trash(); return
+    if a.restore:
+        cli_restore(a.restore); return
 
     if a.cleanup_days is not None:
         try:

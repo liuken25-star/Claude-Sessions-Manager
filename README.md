@@ -91,13 +91,27 @@ cd Claude-Sessions-Manager
 ~/.claude/history.jsonl            該 sessionId 的行（改寫前備份 .bak）
 ```
 
+### 回收桶（刪除可還原）
+
+刪除**不是 `unlink`，而是搬到 `~/.claude/.trash/<時間戳>/`**，保留相對 `~/.claude` 的目錄結構，
+外加一份 `manifest.json`（記錄每條 session 的 UUID、名稱、cwd、搬走的路徑）與
+`history-removed.jsonl`（被移除的 prompt 歷史行）。
+
+```bash
+./claude-sessions.py --trash              # 列出回收桶內容
+./claude-sessions.py --restore 20260818-181547   # 整批還原（含 history 行）
+```
+
+回收桶目錄不會自動清除——確認不需要了再自己刪。
+
 ### 安全機制
 
-- **刪除前一定先列出確切路徑**與 `history.jsonl` 命中行數，且 `d` 要連按兩次
+- **刪除前列出將被刪除的 session 名稱**（不只是數量）與路徑數、`history.jsonl` 命中行數，且 `d` 要連按兩次
+- **刪除可還原**——搬到回收桶而非直接 unlink
 - **拒絕刪除執行中的 session**——程序還在寫檔時刪掉會讓狀態脫節
 - **拒絕停止自己所在的 session**（用 `CLAUDE_CODE_SESSION_ID` 與祖先 pid 雙重判斷）
 - `busy` 狀態的 session 停止前需連按兩次
-- 改寫 `history.jsonl` 前備份
+- 改寫 `history.jsonl` 前備份，**備份檔帶時間戳**，連續刪除不會互相覆蓋
 - 批次刪除時 `history.jsonl` **只改寫一次**，執行中者略過而非中止整批
 - plan 檔只在**沒有其他 session 共用該 slug** 時才刪（fork／branch 會複製 slug）
 - 啟動子程序前清掉繼承的執行期環境變數（見下）
