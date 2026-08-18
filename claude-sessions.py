@@ -322,24 +322,25 @@ def t(key, **kw):
 
 # ───────────────────────── 主題 ─────────────────────────
 # 每個主題給六個語意角色上色（xterm-256 索引）：
-#   bar 上下面板 · sel 游標列 · dim 次要文字 · run 執行中● · bgm 背景▪ · job 工單⚙
+#   bg 整體背景 · bar 上下面板 · sel 游標列 · dim 次要文字 · run 執行中● · bgm 背景▪ · job ⚙
+# 主題必須連背景一起指定：只給前景的話，淺色主題的深色文字套在深色終端機上會看不見。
 # "default" 不指定任何顏色，完全用終端機自己的配色（透明）。
 # 終端機不足 256 色時自動退回不上色。
 THEMES = {
     "default":         None,
-    "solarized-dark":  {"fg": 245, "bar_fg": 234, "bar_bg": 33,  "sel_bg": 236,
+    "solarized-dark":  {"head": 33, "bg": 234, "fg": 250, "bar_fg": 234, "bar_bg": 33,  "sel_bg": 236,
                         "dim": 240, "run": 100, "bgm": 33,  "job": 136},
-    "solarized-light": {"fg": 66,  "bar_fg": 230, "bar_bg": 33,  "sel_bg": 254,
+    "solarized-light": {"head": 25, "bg": 230, "fg": 23,  "bar_fg": 230, "bar_bg": 33,  "sel_bg": 254,
                         "dim": 109, "run": 100, "bgm": 33,  "job": 136},
-    "gruvbox":         {"fg": 223, "bar_fg": 235, "bar_bg": 172, "sel_bg": 237,
+    "gruvbox":         {"head": 172, "bg": 235, "fg": 223, "bar_fg": 235, "bar_bg": 172, "sel_bg": 237,
                         "dim": 245, "run": 106, "bgm": 72,  "job": 172},
-    "nord":            {"fg": 253, "bar_fg": 236, "bar_bg": 110, "sel_bg": 238,
+    "nord":            {"head": 110, "bg": 236, "fg": 253, "bar_fg": 236, "bar_bg": 110, "sel_bg": 238,
                         "dim": 239, "run": 108, "bgm": 110, "job": 222},
-    "dracula":         {"fg": 231, "bar_fg": 236, "bar_bg": 141, "sel_bg": 237,
+    "dracula":         {"head": 141, "bg": 235, "fg": 231, "bar_fg": 236, "bar_bg": 141, "sel_bg": 237,
                         "dim": 61,  "run": 84,  "bgm": 141, "job": 228},
-    "one-dark":        {"fg": 145, "bar_fg": 236, "bar_bg": 75,  "sel_bg": 237,
+    "one-dark":        {"head": 75, "bg": 236, "fg": 152, "bar_fg": 236, "bar_bg": 75,  "sel_bg": 237,
                         "dim": 241, "run": 114, "bgm": 75,  "job": 180},
-    "monokai":         {"fg": 231, "bar_fg": 235, "bar_bg": 197, "sel_bg": 237,
+    "monokai":         {"head": 148, "bg": 235, "fg": 231, "bar_fg": 235, "bar_bg": 197, "sel_bg": 237,
                         "dim": 59,  "run": 148, "bgm": 197, "job": 186},
 }
 THEME_NAMES = tuple(THEMES)
@@ -364,10 +365,11 @@ def init_theme():
             try: curses.init_pair(pid, -1, -1)
             except curses.error: pass
         return
-    pairs = {P_BASE: (th["fg"], -1), P_BAR: (th["bar_fg"], th["bar_bg"]),
-             P_SEL: (th["fg"], th["sel_bg"]), P_DIM: (th["dim"], -1),
-             P_RUN: (th["run"], -1), P_BGM: (th["bgm"], -1), P_JOB: (th["job"], -1),
-             P_HEAD: (th["bar_bg"], -1)}      # 表頭用強調色當前景，確保各主題都清楚
+    bg = th["bg"]                            # 主題自己的背景，不再沿用終端機的
+    pairs = {P_BASE: (th["fg"], bg), P_BAR: (th["bar_fg"], th["bar_bg"]),
+             P_SEL: (th["fg"], th["sel_bg"]), P_DIM: (th["dim"], bg),
+             P_RUN: (th["run"], bg), P_BGM: (th["bgm"], bg), P_JOB: (th["job"], bg),
+             P_HEAD: (th["head"], bg)}        # 表頭專用色：在該主題背景上一定夠亮
     try:
         for pid, (f, b) in pairs.items():
             curses.init_pair(pid, f, b)
@@ -1155,7 +1157,7 @@ class UI:
             # 主要內容區因此完全沒有底色。
             attr = ((cp(P_SEL) | curses.A_BOLD
                      | (curses.A_UNDERLINE if not _COLOR_OK else 0))
-                    if idx == self.sel else 0)
+                    if idx == self.sel else cp(P_BASE))
             kind, it, stat = ent
             if kind == "header":
                 arrow = "▸" if it in self.collapsed else "▾"
