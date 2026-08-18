@@ -246,9 +246,11 @@ STR = {
  "h_entry": ("只列此 entrypoint（cli / claude-vscode / sdk-cli）",
              "only this entrypoint (cli / claude-vscode / sdk-cli)",
              "この entrypoint のみ（cli / claude-vscode / sdk-cli）"),
- "h_lang":  ("介面語言（預設自動偵測，TUI 可按 L 切換）",
-             "interface language (auto-detected by default; press L in the TUI to switch)",
-             "表示言語（既定は自動判定、TUI では L で切替）"),
+ "h_lang":  ("介面語言，**只影響本次執行**；auto = 清除已存偏好。要永久改請在 TUI 按 L",
+             "interface language, **this run only**; auto = clear saved preference. Press L in the TUI to make it stick",
+             "表示言語（**今回のみ**）。auto = 保存済みの設定を消去。恒久的な変更は TUI の L キー"),
+ "lang_auto": ("已清除語言偏好，回到自動偵測：{v}", "Cleared saved language; auto-detecting: {v}",
+               "言語設定を消去し自動判定に戻しました：{v}"),
  "h_trash": ("列出回收桶內容", "list trash contents", "ゴミ箱の内容を表示"),
  "h_rest":  ("從回收桶還原某次刪除", "restore one deletion from trash", "ゴミ箱から復元"),
  "h_days":  ("設定 settings.json 的 cleanupPeriodDays（最小 1）後結束",
@@ -1495,22 +1497,30 @@ def main():
             LANG = sys.argv[i + 1]
         elif v.startswith("--lang=") and v.split("=", 1)[1] in LANGS:
             LANG = v.split("=", 1)[1]
+    if "--lang" in sys.argv or any(v.startswith("--lang=") for v in sys.argv):
+        pass                                # 值已在上面套用；auto 於解析後處理
     ap = argparse.ArgumentParser(description=t("h_desc"))
     ap.add_argument("--list", action="store_true", help=t("h_list"))
     ap.add_argument("--orphans", action="store_true", help=t("h_orph"))
     ap.add_argument("--json", action="store_true", help=t("h_json"))
     ap.add_argument("--cwd", metavar=t("h_kw"), help=t("h_cwd"))
     ap.add_argument("--entry", metavar=t("h_src"), help=t("h_entry"))
-    ap.add_argument("--lang", choices=LANGS, help=t("h_lang"))
+    ap.add_argument("--lang", choices=LANGS + ("auto",), help=t("h_lang"))
     ap.add_argument("--trash", action="store_true", help=t("h_trash"))
     ap.add_argument("--restore", metavar=t("h_dir"), help=t("h_rest"))
     ap.add_argument("--cleanup-days", type=int, metavar="N",
                     help=t("h_days"))
     a = ap.parse_args()
 
-    if a.lang:
-        LANG = a.lang
-        save_lang(a.lang)
+    if a.lang == "auto":                    # 清除已存偏好，回到自動偵測
+        try:
+            CONFIG.unlink()
+        except OSError:
+            pass
+        LANG = detect_lang()
+        print(t("lang_auto", v=LANG_LABEL[LANG]))
+    elif a.lang:
+        LANG = a.lang                       # 只影響本次執行，不寫入設定
 
     if a.trash:
         cli_trash(); return

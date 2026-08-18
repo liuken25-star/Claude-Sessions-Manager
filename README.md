@@ -42,11 +42,15 @@ cd Claude-Sessions-Manager
 （`zh*` → 中文、`ja*` → 日本語、其餘 → English），也可以：
 
 ```bash
-./claude-sessions.py --lang en      # 指定語言（會被記住）
+./claude-sessions.py --lang en      # 只影響本次執行
+./claude-sessions.py --lang auto    # 清除已存偏好，回到自動偵測
 ```
 
-TUI 裡按 **`L`** 循環切換 中文 → English → 日本語，選擇存進
-`~/.config/claude-sessions/config.json`（遵循 `XDG_CONFIG_HOME`），下次啟動沿用。
+**永久切換請在 TUI 按 `L`**（循環 中文 → English → 日本語），選擇存進
+`~/.config/claude-sessions/config.json`（遵循 `XDG_CONFIG_HOME`）。
+
+`--lang` 刻意**不寫入設定**——命令列旗標應該只作用於這一次；
+一個為了臨時看看而下的 `--lang ja` 不該永久改掉你的預設。
 `--help` 的說明文字也會跟著語言切換。
 
 ```
