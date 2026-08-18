@@ -1278,8 +1278,12 @@ class UI:
         self.pending_purge = None       # 清空 project 需連按兩次 P
         self.detail = None
         self.picked = set()             # 已選取的 uuid
-        self.grouped = False            # 依 project 分組
+        self.grouped = True             # 依 project 分組（預設）
         self.collapsed = set()          # 收合中的 group（以 cwd 為鍵）
+        # 游標落在第一條 session 而不是群組標題列上：分組模式一開就停在標題列的話，
+        # 全工具最危險的 P（清整個 project）等於一啟動就對準了目標。
+        self.sel = next((i for i, e in enumerate(self.display())
+                         if e[0] != "header"), 0)
 
     # ---------- 資料 ----------
     def items(self):

@@ -4,14 +4,16 @@
 純 Python 標準函式庫（`curses`），**無外部相依**。
 
 ```
- claude-sessions  ·  Claude Code 2.1.234   17/17 sessions   執行中 1   保留 3650 天
-    session   名稱                            project             大小     訊息  最後活動
- ●   78bd1ada  重構 auth 模組                  my-app             5254K  1685       2秒前
-  ▪⚙ 3cb79623  跑測試套件                      my-app               16K     7       1時前
-     452b14ce  排查 CI 失敗                    infra               117K    55       3時前
+ claude-sessions  ·  Claude Code 2.1.234   3/3 sessions   執行中 1   保留 3650 天   ⚙ 1 個 job 可清理
+      session   名稱                             來源        大小  訊息  最後活動
+ ▾ /home/liuken/work/my-app                      2 個 session    5270 KB   執行中 1
+ ●     78bd1ada  重構 auth 模組                  cli        5254K  1685     5秒前
+  ▪⚙   3cb79623  跑測試套件                      sdk          16K     7     1時前
+ ▾ /home/liuken/work/infra                       1 個 session     117 KB
+       452b14ce  排查 CI 失敗                    vscode      117K    55     3時前
 
- Enter 開啟   n 新開   N 新開(不留)   i 詳情   Space 選取   a 全選
- Tab 分組    / 搜尋   d 刪除        K 停止   R 清 job    o 殘留   q 離開
+ Enter 開啟   n 新開   N 新開(不留)   i 詳情   Space 選取   a 全選   P 清 project
+ Tab 分組    / 搜尋   d 刪除     K 停止   R 清 job   o 殘留   L 語言   T 主題   q 離開
 ```
 
 ## 它補的是什麼
@@ -112,7 +114,7 @@ TUI 裡按 **`T`** 循環切換並存檔（與 `L` 同一個設定檔）。
 | `n` / `N` | 在選中 session 的目錄開新 session／**開新但完全不留紀錄** |
 | `i` | 詳細資料（含刪除會動到的完整路徑、距自動刪除天數、job 資訊） |
 | `Space` / `a` | 選取／全選（分組標題列上按 `Space` 選整組） |
-| `Tab` / `←` `→` | 切換分組檢視／收合展開 |
+| `Tab` / `←` `→` | 切換分組／平鋪檢視（**預設分組**）／收合展開 |
 | `/` | 搜尋名稱、UUID、cwd（支援中日韓輸入） |
 | `Esc` | 階梯式：先清搜尋 → 再清選取 → 都沒有才離開 |
 | `d` | 刪除 session（**連按兩次**確認，支援批次） |
