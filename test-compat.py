@@ -340,6 +340,45 @@ def t_widths():
                                          else "寬度不一致 " + "、".join(bad))
 
 
+@check("TUI 三語欄位對齊（攔截 put）", "TUI 表格右邊界參差")
+def t_widths_tui():
+    """把 UI 的渲染層抽換掉，直接斷言每一列的顯示寬度。
+
+    不需要 pty、不需要終端機模擬器：用假的 screen 物件建 UI，
+    再把 put() 換成記錄器，就能拿到「程式打算畫什麼」。
+    --list 那道檢查只涵蓋非互動路徑，TUI 是 put() 逐格畫的，需要各自把關——
+    這是 len()≠dwidth 這類 bug 的最後一個出口。
+    """
+    m = load_tool()
+    rows = m.load()
+    if len(rows) < 2:
+        return SKIP, "session 太少，無法比對列寬"
+
+    class FakeScr:
+        def getmaxyx(self): return (24, 120)
+        def erase(self): pass
+        def refresh(self): pass
+
+    bad = []
+    for lang in ("zh", "en", "ja"):
+        m.LANG = lang
+        ui = m.UI.__new__(m.UI)
+        ui.s = FakeScr(); ui.rows = rows; ui.orph = []
+        ui.mode = "sessions"; ui.sel = 0; ui.top = 0; ui.query = ""; ui.searching = False
+        ui.editing_days = False; ui.daybuf = ""; ui.msg = ""; ui.detail = None
+        ui.pending_delete = ui.pending_kill = ui.pending_rm = None
+        ui.picked = set(); ui.grouped = False; ui.collapsed = set()
+        drawn = {}
+        ui.put = lambda y, x, txt, a=0: drawn.__setitem__(y, drawn.get(y, "") + txt)
+        ui.draw()
+        widths = {m.dwidth(v) for y, v in drawn.items() if 1 <= y <= 1 + len(rows)}
+        if len(widths) != 1:
+            bad.append(f"{lang}:{sorted(widths)}")
+    m.LANG = "zh"
+    return (PASS if not bad else FAIL), ("zh / en / ja 三語皆對齊（含欄位列）"
+                                         if not bad else "寬度不一致 " + "、".join(bad))
+
+
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
 def t_load():
     m = load_tool()
@@ -497,7 +536,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_widths, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_widths, t_widths_tui, t_load):
         fn()
 
     if a.live:
