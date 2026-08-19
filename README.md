@@ -14,7 +14,7 @@ stop, clean up, delete. Pure Python standard library (`curses`), **no dependenci
  ▾ /home/liuken/work/infra                       1 session(s)   117 KB
        452b14ce  Debug the CI failure            vscode      117K    55    3h ago
 
- Enter open  v view  E export  i info  n new  N new(no save)  Space select  a all
+ Enter open  v view chat  E export  i info  n new  N new(no save)  Space select  a all
  Tab group  / search  d delete   K stop   R clean job  o leftover  L lang  T theme  q quit
 ```
 
