@@ -34,7 +34,7 @@ stop, clean up, delete. Pure Python standard library (`curses`), **no dependenci
 | **Group and search** | Grouped by project (the default), `/` searches names, UUIDs and cwd (CJK input works), and selections can be batched |
 | **Retention** | Shows `cleanupPeriodDays` and how many days each session has left; `c` changes it |
 | **Languages and themes** | English / 繁體中文 / 日本語 with auto-detection, nine colour themes, both remembered |
-| **Compatibility tests** | `test-compat.py` freezes "is Claude Code still shaped like this?" into 32 runnable checks |
+| **Compatibility tests** | `test-compat.py` freezes "is Claude Code still shaped like this?" into 33 runnable checks |
 
 ## What it fills in
 
@@ -128,7 +128,7 @@ Without a TTY (pipes, redirection) it falls back to `--list` automatically.
 | `j`/`k`, `↑`/`↓`, `PgUp`/`PgDn`, `g`/`G` | move |
 | `Enter` | **open in this terminal**: not running → `claude -r`, running in background → `claude attach`; returns to the list on exit |
 | `n` / `N` | new session / **new but with nothing recorded**. Asks for the directory first, prefilled with the project under the cursor; `Tab` cycles known directories, `Enter` starts |
-| `i` | details (every path deletion would touch, days until auto-delete, job info). Also works in the **leftover view** and on a **group header** — the panel matches the row type: process / job / whole project |
+| `i` | details (every path deletion would touch, days until auto-delete, job info). **Scrolls**, and `Enter` on a path row opens it — a transcript shows as a conversation, a directory lists its contents, a text file shows its text. Also works in the **leftover view** and on a **group header** |
 | `Space` / `a` | select / select all (`Space` on a group header takes the whole group) |
 | `Tab` / `←` `→` | grouped ⇄ flat view (**grouped by default**) / collapse and expand |
 | `/` | search names, UUIDs, cwd (CJK input works) |
@@ -279,10 +279,10 @@ Live checks (dispatches a throwaway background task, cleaned up afterwards)
   ✓ claude stop ends the process, keeps the job    job kept, pid gone
   ✓ claude rm removes the job, keeps the conversation   job gone, conversation intact
 
-Claude Code 2.1.234   36 passed   0 failed   0 skipped
+Claude Code 2.1.234   37 passed   0 failed   0 skipped
 ```
 
-- **32 static checks**: read-only plus help-text comparison; no quota spent, nothing written
+- **33 static checks**: read-only plus help-text comparison; no quota spent, nothing written
 - **4 live checks** (`--live`): dispatch a throwaway background task to verify the job
   lifecycle, cleaned up when done
 - Every failure states **which feature it breaks**, pointing straight at what to fix

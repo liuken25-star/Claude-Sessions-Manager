@@ -154,6 +154,11 @@ STR = {
  "d_t_nomani":("（沒有 manifest —— 舊版或中斷的刪除，仍可還原檔案）",
                 "(no manifest — an old or interrupted delete; files can still be restored)",
                 "（manifest なし —— 旧版または中断された削除。ファイルは復元可能）"),
+ "op_emptydir":("（空目錄）", "(empty directory)", "（空のディレクトリ）"),
+ "op_gone":  ("⛔ 路徑不存在：{p}", "⛔ Path is gone: {p}", "⛔ パスが存在しません：{p}"),
+ "op_toobig":("⛔ 檔案太大（{n} MB），不在這裡開", "⛔ Too large ({n} MB) to open here",
+               "⛔ ファイルが大きすぎます（{n} MB）"),
+ "op_fail":  ("開啟失敗：{e}", "Cannot open: {e}", "開けません：{e}"),
  "v_user":   ("你", "You", "あなた"),
  "v_assistant":("Claude", "Claude", "Claude"),
  "v_meta":   ("（系統注入）", "(injected)", "（システム注入）"),
@@ -308,6 +313,9 @@ STR = {
  "d_pressk": ("按 K 終止這個程序（送 SIGTERM）",
                "Press K to terminate this process (SIGTERM)",
                "K でこのプロセスを終了（SIGTERM）"),
+ "d_keys":  ("j/k 移動   Enter 開啟這個路徑   q 關閉",
+              "j/k move   Enter open this path   q close",
+              "j/k 移動   Enter このパスを開く   q 閉じる"),
  "d_close": ("按任意鍵關閉", "Press any key to close", "任意のキーで閉じる"),
  # 回收桶
  "tr_empty": ("回收桶是空的", "Trash is empty", "ゴミ箱は空です"),
@@ -631,24 +639,21 @@ def dwidth(s):
 def dwrap(text, width):
     """按顯示寬度換行（不是 len）。給覆蓋層裡的長句用——直接塞會被 fit() 截掉尾巴，
     而那些句子正是在講「會刪掉什麼」，截不得。"""
-    out, line = [], ""
+    out, buf, w = [], [], 0
     for word in text.split(" "):
-        cand = f"{line} {word}".strip()
-        if line and dwidth(cand) > width:
-            out.append(line)
-            line = word
-        else:
-            line = cand
-    # 中日文沒有空白可切，逐字再切一次
-    fixed = []
-    for l in out + ([line] if line else []):
-        while dwidth(l) > width:
-            cut = len(l)
-            while cut and dwidth(l[:cut]) > width:
-                cut -= 1
-            fixed.append(l[:cut]); l = l[cut:]
-        fixed.append(l)
-    return fixed or [""]
+        piece = (" " if buf else "") + word
+        for ch in piece:
+            cw = 2 if unicodedata.east_asian_width(ch) in "WF" else 1
+            if w + cw > width and buf:            # 放不下就斷行
+                out.append("".join(buf))
+                buf, w = [], 0
+                if ch == " ":                     # 行首不留斷開處的空白
+                    continue
+            buf.append(ch)
+            w += cw
+    if buf:
+        out.append("".join(buf))
+    return out or [""]
 
 
 def rfit(s, width):
@@ -1714,17 +1719,46 @@ class UI:
             self.draw_overlay(self.detail)
         self.s.refresh()
 
-    def draw_overlay(self, lines):
+    def show_detail(self, rows):
+        """開資訊面板。`rows` 是 [(文字, 可開啟的路徑或 None)]。
+
+        帶路徑的列可以用 Enter 打開來看——面板列出的路徑裡，transcript 與 plan
+        本來就是可讀的文字，只給路徑卻不能開，等於逼人離開工具再 cat 一次。
+        """
+        rows = [(x, None) if isinstance(x, str) else x for x in rows]
+        self.detail = {"rows": rows, "top": 0,
+                       "sel": next((i for i, (_, pa) in enumerate(rows) if pa), 0)}
+
+    def detail_body(self):
+        """面板內可視的列數。與 draw_overlay 用同一個算法，不各寫一次。"""
+        h, _ = self.s.getmaxyx()
+        d = self.detail
+        return max(1, min(h - 4, len(d["rows"]) + 2) - 2) if d else 1
+
+    def draw_overlay(self, d):
         h, w = self.s.getmaxyx()
-        bw = min(w - 4, max((dwidth(l) for l in lines), default=20) + 4)
-        bh = min(h - 4, len(lines) + 2)
+        rows = d["rows"]
+        bw = min(w - 4, max((dwidth(x) for x, _ in rows), default=20) + 6)
+        bh = min(h - 4, len(rows) + 2)
+        body = max(1, bh - 2)
+        d["sel"] = max(0, min(d["sel"], len(rows) - 1))
+        if d["sel"] < d["top"]:                   # 捲動跟著游標走
+            d["top"] = d["sel"]
+        elif d["sel"] >= d["top"] + body:
+            d["top"] = d["sel"] - body + 1
+        d["top"] = max(0, min(d["top"], max(0, len(rows) - body)))
         y0, x0 = (h - bh) // 2, (w - bw) // 2
         for y in range(bh):                       # 先清出區域（無底色）
             self.put(y0 + y, x0, " " * bw)
-        self.put(y0, x0, "─" * bw, curses.A_DIM)
-        self.put(y0 + bh - 1, x0, "─" * bw, curses.A_DIM)
-        for i, l in enumerate(lines[:bh - 2]):
-            self.put(y0 + 1 + i, x0 + 2, fit(l, bw - 4))
+        self.put(y0, x0, "─" * bw, cp(P_DIM))
+        self.put(y0 + bh - 1, x0, "─" * bw, cp(P_DIM))
+        for i, (txt, pa) in enumerate(rows[d["top"]:d["top"] + body]):
+            attr = (cp(P_SEL) | curses.A_BOLD if d["top"] + i == d["sel"] and pa
+                    else cp(P_BASE))
+            self.put(y0 + 1 + i, x0 + 2, fit(txt, bw - 4), attr)
+        if len(rows) > body:                      # 有捲動就標出位置
+            self.put(y0 + bh - 1, x0 + 2,
+                     f" {d['top'] + body}/{len(rows)} ", cp(P_DIM))
 
     # ---------- 動作 ----------
     def act_detail_project(self, cwd, stat):
@@ -1765,7 +1799,7 @@ class UI:
         if len(rows) > 10:
             lines.append(t("d_more", n=len(rows) - 10))
         lines += ["", t("d_close")]
-        self.detail = lines
+        self.show_detail(lines)
 
     def act_detail_trash(self):
         """回收桶批次的內容：manifest 有什麼就顯示什麼，沒有也照樣能看檔案數。"""
@@ -1785,7 +1819,7 @@ class UI:
                 lines.append(t("d_more", n=len(b["sessions"]) - 12))
         else:
             lines += [""] + dwrap(t("d_t_nomani"), 76)
-        self.detail = lines + ["", t("d_close")]
+        self.show_detail(lines + ["", t("d_close")])
 
     def act_detail_orphan(self):
         """殘留檢視的 `i`。三種列各有各的欄位，共用同一個覆蓋層。"""
@@ -1814,7 +1848,7 @@ class UI:
                      "", f"{fit(t('d_why'), LABEL_W)} {it['why']}",
                      "", t("d_cmd")] + ["  " + l for l in dwrap(it["cmd"], 76)]
             lines += ["", t("d_pressk")]
-        self.detail = lines + ["", t("d_close")]
+        self.show_detail(lines + ["", t("d_close")])
 
     def act_detail(self):
         if self.mode == "trash":
@@ -1849,11 +1883,8 @@ class UI:
             f"{fit(t('d_lastp'), LABEL_W)} {(r['last'] or '')[:60] or '-'}",
             "",
             t("d_willdel", n=len(tgt)) + (t("d_hist", n=hh) if hh else ""),
-        ] + [f"   {x}" for x in tgt[:10]]
-        # 截斷要看得見。side dirs 齊全再加上 job 時，plan 檔會落到第 12 位之後——
-        # 沒有這一行的話，使用者會以為清單就是全部。
-        if len(tgt) > 10:
-            lines.append(t("d_morep", n=len(tgt) - 10))
+        ]
+        lines += [(f"   {x}", x) for x in tgt]    # 面板可捲動，所以不再截斷
         j = r.get("job")
         if j:
             lines += ["", t("d_jobsec"),
@@ -1867,9 +1898,8 @@ class UI:
                       t("d_pressr")]
         else:
             lines += ["", f"{fit(t('d_jobid'), LABEL_W)} {t('d_none')}"]
-        lines.append("")
-        lines.append(t("d_close"))
-        self.detail = lines
+        lines += ["", t("d_keys")]
+        self.show_detail(lines)
 
     def act_delete(self):
         if self.mode != "sessions":
@@ -2148,9 +2178,44 @@ class UI:
         self.msg = t("tr_rmok", p=b["name"])
         self.refresh_data()
 
-    def act_view(self):
+    def open_path(self, path):
+        """把一個路徑攤成可捲動的檢視。三種形狀分別處理，讀不動就照實說。"""
+        pa = pathlib.Path(path)
+        try:
+            if pa.is_dir():
+                items = sorted(pa.iterdir())
+                lines = [("head", str(pa))] + [
+                    ("text", f"  {x.name}" + ("/" if x.is_dir() else
+                             f"   {x.stat().st_size} bytes")) for x in items[:2000]]
+                if not items:
+                    lines.append(("fold", t("op_emptydir")))
+                self.view = {"lines": lines, "top": 0, "row": None, "n": len(items),
+                             "title": pa.name}
+                return
+            if not pa.exists():
+                self.msg = t("op_gone", p=pa); return
+            size = pa.stat().st_size
+            if pa.suffix == ".jsonl" and pa.parent.parent.name == "projects":
+                row = next((r for r in self.rows if r["path"] == pa), None)
+                if row:
+                    self.act_view(row); return    # 是 transcript → 直接用對話檢視
+            pass
+            if size > 4_000_000:                  # 別把幾十 MB 讀進記憶體
+                self.msg = t("op_toobig", n=size // 1024 // 1024); return
+            _, w = self.s.getmaxyx()
+            raw = pa.read_text(encoding="utf-8", errors="replace")
+            lines = [("head", str(pa))]
+            for ln in raw.splitlines() or [""]:
+                lines += [("text", "  " + x) for x in (dwrap(ln, max(20, w - 4))
+                                                       if ln.strip() else [""])]
+            self.view = {"lines": lines, "top": 0, "row": None,
+                         "n": len(raw.splitlines()), "title": pa.name}
+        except Exception as e:
+            self.msg = t("op_fail", e=e)
+
+    def act_view(self, row=None):
         """開 transcript 檢視器。純唯讀，不動任何檔案、不接續對話、不算額度。"""
-        r = self.current() if self.mode == "sessions" else None
+        r = row or (self.current() if self.mode == "sessions" else None)
         if not r:
             self.msg = t("v_nosess"); return
         h, w = self.s.getmaxyx()
@@ -2165,12 +2230,13 @@ class UI:
             lines.append(("blank", ""))
         if not lines:
             self.msg = t("v_empty"); return
-        self.view = {"lines": lines, "top": 0, "row": r, "n": len(entries)}
+        self.view = {"lines": lines, "top": 0, "row": r, "n": len(entries),
+                     "title": display_name(r)}
 
     def draw_view(self):
         h, w = self.s.getmaxyx()
         v = self.view
-        self.put_center(0, t("v_title", n=display_name(v["row"]), c=v["n"]),
+        self.put_center(0, t("v_title", n=v.get("title") or "-", c=v["n"]),
                         cp(P_BAR) | curses.A_BOLD
                         | (curses.A_REVERSE if not _COLOR_OK else 0))
         body = h - 2
@@ -2243,7 +2309,30 @@ class UI:
                 ch, c = None, key
 
             if self.detail:
-                self.detail = None
+                d = self.detail
+                body = self.detail_body()
+                if c in (ord("q"), 27):
+                    self.detail = None
+                elif c in (ord("j"), curses.KEY_DOWN):
+                    d["sel"] += 1
+                elif c in (ord("k"), curses.KEY_UP):
+                    d["sel"] -= 1
+                elif c == curses.KEY_NPAGE:
+                    d["sel"] += body
+                elif c == curses.KEY_PPAGE:
+                    d["sel"] -= body
+                elif c == ord("g"):
+                    d["sel"] = 0
+                elif c == ord("G"):
+                    d["sel"] = len(d["rows"]) - 1
+                elif c in (10, 13, curses.KEY_ENTER):
+                    pa = d["rows"][d["sel"]][1] if 0 <= d["sel"] < len(d["rows"]) else None
+                    if pa:
+                        self.detail = None
+                        self.open_path(pa)
+                else:
+                    self.detail = None            # 其他鍵仍然關掉，維持舊習慣
+                d and d.__setitem__("sel", max(0, min(d["sel"], len(d["rows"]) - 1)))
                 continue
 
             if self.view and not self.inp:

@@ -48,6 +48,12 @@ def check(name, why=""):
     return deco
 
 
+def detail_text(ui):
+    """把資訊面板的內容取成純文字。面板的列是 (文字, 路徑)，這裡只要文字。"""
+    d = ui.detail or {}
+    return [x for x, _ in d.get("rows", [])]
+
+
 def load_tool():
     spec = importlib.util.spec_from_file_location("cs", HERE / "claude-sessions.py")
     m = importlib.util.module_from_spec(spec)
@@ -1030,7 +1036,7 @@ def t_trash_view():
         ui.refresh_data = lambda: None
 
         ui.act_detail()                            # i 要看得到 manifest 內容
-        if not ui.detail or not any("測試" in l for l in ui.detail):
+        if not ui.detail or not any("測試" in l for l in detail_text(ui)):
             return FAIL, "i 面板沒有列出 manifest 裡的 session"
 
         ui.act_restore()                           # 第一次只確認
@@ -1116,8 +1122,8 @@ def t_plan_files():
             for name in ("abc.md", "abc.workshop.md"):
                 (tmp / name).write_text("x", encoding="utf-8")
 
-            class FakeScr:
-                def getmaxyx(self): return (40, 120)
+            class FakeScr:                     # 螢幕故意矮，長清單才會真的需要捲動
+                def getmaxyx(self): return (14, 120)
                 def erase(self): pass
                 def refresh(self): pass
 
@@ -1126,27 +1132,88 @@ def t_plan_files():
             ui.s = FakeScr(); ui.rows = [r]; ui.orph = []
             ui.reset_state(); ui.grouped = False; ui.sel = 0
             ui.act_detail()
-            body = "\n".join(ui.detail or [])
+            body = "\n".join(detail_text(ui))
             if "abc.workshop.md" not in body:
                 return FAIL, "i 面板沒有列出 plan 檔"
 
-            long = [tmp / f"p{i}" for i in range(14)]      # 硬塞 14 個路徑
+            # 面板改成可捲動之後，長清單不能再被丟掉——資料要全在，畫面才只顯示一部分
+            long = [tmp / f"p{i}" for i in range(14)]
             orig_targets = m.delete_targets
             m.delete_targets = lambda s_, o_=None: long
             try:
                 ui.detail = None
                 ui.act_detail()
-                body = "\n".join(ui.detail or [])
+                body = "\n".join(detail_text(ui))
+                shown = ui.detail_body()
             finally:
                 m.delete_targets = orig_targets
-            if "p13" in body:
-                return FAIL, "面板沒有截斷，長清單會撐爆畫面"
-            if "4" not in body.split("p9")[-1]:
-                return FAIL, "截斷了卻沒有說「還有幾個」"
+            if "p13" not in body:
+                return FAIL, "長清單被截掉了，捲動應該要能看到全部"
+            if shown >= len(ui.detail["rows"]):
+                return FAIL, f"可視列數 {shown} 沒有小於總列數，捲動測不到"
+
+            # 游標要落在「可開啟」的列上，Enter 才有東西可開
+            sel_path = ui.detail["rows"][ui.detail["sel"]][1]
+            if sel_path is None:
+                return FAIL, "游標沒有落在帶路徑的列上"
+
+            # 開目錄與開文字檔各驗一次
+            ui.view = None
+            ui.open_path(tmp)
+            if not ui.view or not any("abc.md" in x for _, x in ui.view["lines"]):
+                return FAIL, "開啟目錄沒有列出內容"
+            ui.view = None
+            ui.open_path(tmp / "abc.md")
+            if not ui.view or not any(l[1].strip() == "x" for l in ui.view["lines"]):
+                return FAIL, "開啟文字檔沒有顯示內容"
+            ui.view = None
+            ui.open_path(tmp / "does-not-exist")
+            if ui.view:
+                return FAIL, "開啟不存在的路徑不該產生檢視"
+
+            # 大檔要擋。不寫個真的大檔就走不到那道防護——測試檔案都很小，
+            # 拿掉防護時檢查照樣綠，等於沒驗。
+            big = tmp / "big.log"
+            big.write_text("x" * 4_100_000, encoding="utf-8")
+            ui.view = None
+            ui.open_path(big)
+            if ui.view:
+                return FAIL, "超過 4 MB 的檔案不該直接讀進記憶體"
+            big.unlink()
     finally:
         m.plan_dir = keep
         shutil.rmtree(tmp, ignore_errors=True)
-    return PASS, ".md 與 .workshop.md 都涵蓋；共用 slug 時不刪；i 面板列得出來且截斷可見"
+    return PASS, ".md 與 .workshop.md 都涵蓋；共用 slug 時不刪；面板可捲動且開得了路徑"
+
+
+@check("dwrap 正確且不是平方時間", "開啟長行檔案會把工具卡死")
+def t_dwrap():
+    """換行不能超過寬度，而且**不能是 O(n²)**。
+
+    舊版對每個切點都重算一次前綴寬度，一行 4 MB 的 log 就把工具卡死——
+    是加「開啟任意路徑」時用真實大檔測出來的，小檔案永遠測不到。
+    """
+    m = load_tool()
+    cases = [("hello world foo bar", 11), ("中文字測試很長的一行內容", 8),
+             ("abc", 10), ("", 10), ("a" * 25, 10), ("日本語 mixed 混在", 9)]
+    for txt, w in cases:
+        got = m.dwrap(txt, w)
+        over = [l for l in got if m.dwidth(l) > w]
+        if over:
+            return FAIL, f"{txt[:16]!r} 切出超寬的列：{over[:2]}"
+        if "".join(got).replace(" ", "") != txt.replace(" ", ""):
+            return FAIL, f"{txt[:16]!r} 換行時掉字：{got}"
+
+    import time as _t
+    n = 200_000
+    t0 = _t.time()
+    rows = m.dwrap("x" * n, 100)
+    dt = _t.time() - t0
+    if len(rows) != n // 100:
+        return FAIL, f"{n} 字切成 {len(rows)} 列，應該是 {n // 100}"
+    if dt > 3.0:                                   # 平方版在這個長度要跑好幾分鐘
+        return FAIL, f"{n} 字花了 {dt:.1f}s —— 看起來仍是平方時間"
+    return PASS, f"{len(cases)} 種輸入不超寬不掉字；{n} 字 {dt:.2f}s"
 
 
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
@@ -1306,7 +1373,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_theme_contrast, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_new_dir_prompt, t_transcript_view, t_readme_counts, t_no_markdown, t_trash_view, t_plan_files, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_theme_contrast, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_new_dir_prompt, t_transcript_view, t_readme_counts, t_no_markdown, t_trash_view, t_plan_files, t_dwrap, t_load):
         fn()
 
     if a.live:
