@@ -64,9 +64,9 @@ Nine built-in palettes, **`ncurses` by default** (the classic white-on-black loo
 `default` if you want no colouring at all so your terminal's own palette shows through.
 
 Every theme carries its own background. Foreground-only themes break the moment a light
-theme's dark text lands on a dark terminal. All three contrast pairs — text/background,
-cursor row, header row — measure **at least 2.5:1** (luminance computed from the actual
-xterm-256 indices).
+theme's dark text lands on a dark terminal. All **eleven** foreground/background pairs are enforced by a test: **4.0:1** or better for
+body text, 2.5:1 for the status markers (WCAG luminance computed from the actual xterm-256
+indices).
 
 | Theme | |
 |---|---|
@@ -256,10 +256,10 @@ Live checks (dispatches a throwaway background task, cleaned up afterwards)
   ✓ claude stop ends the process, keeps the job    job kept, pid gone
   ✓ claude rm removes the job, keeps the conversation   job gone, conversation intact
 
-Claude Code 2.1.234   30 passed   0 failed   0 skipped
+Claude Code 2.1.234   32 passed   0 failed   0 skipped
 ```
 
-- **26 static checks**: read-only plus help-text comparison; no quota spent, nothing written
+- **28 static checks**: read-only plus help-text comparison; no quota spent, nothing written
 - **4 live checks** (`--live`): dispatch a throwaway background task to verify the job
   lifecycle, cleaned up when done
 - Every failure states **which feature it breaks**, pointing straight at what to fix

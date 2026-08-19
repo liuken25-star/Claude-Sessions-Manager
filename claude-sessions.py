@@ -378,19 +378,19 @@ THEMES = {
     "ncurses":         {"head": 6, "bg": 0,   "fg": 7,   "bar_fg": 0,  "bar_bg": 7,
                         "sel_bg": 4, "dim": 8, "run": 2,  "bgm": 6,  "job": 3},
     "solarized-dark":  {"head": 33, "bg": 234, "fg": 250, "bar_fg": 234, "bar_bg": 33,  "sel_bg": 236,
-                        "dim": 240, "run": 100, "bgm": 33,  "job": 136},
+                        "dim": 245, "run": 100, "bgm": 33,  "job": 136},
     "solarized-light": {"head": 25, "bg": 230, "fg": 23,  "bar_fg": 230, "bar_bg": 33,  "sel_bg": 254,
-                        "dim": 109, "run": 100, "bgm": 33,  "job": 136},
+                        "dim": 30, "run": 100, "bgm": 33,  "job": 136},
     "gruvbox":         {"head": 172, "bg": 235, "fg": 223, "bar_fg": 235, "bar_bg": 172, "sel_bg": 237,
                         "dim": 245, "run": 106, "bgm": 72,  "job": 172},
     "nord":            {"head": 110, "bg": 236, "fg": 253, "bar_fg": 236, "bar_bg": 110, "sel_bg": 238,
-                        "dim": 239, "run": 108, "bgm": 110, "job": 222},
+                        "dim": 145, "run": 108, "bgm": 110, "job": 222},
     "dracula":         {"head": 141, "bg": 235, "fg": 231, "bar_fg": 236, "bar_bg": 141, "sel_bg": 237,
-                        "dim": 61,  "run": 84,  "bgm": 141, "job": 228},
+                        "dim": 105,  "run": 84,  "bgm": 141, "job": 228},
     "one-dark":        {"head": 75, "bg": 236, "fg": 152, "bar_fg": 236, "bar_bg": 75,  "sel_bg": 237,
-                        "dim": 241, "run": 114, "bgm": 75,  "job": 180},
+                        "dim": 145, "run": 114, "bgm": 75,  "job": 180},
     "monokai":         {"head": 148, "bg": 235, "fg": 231, "bar_fg": 235, "bar_bg": 197, "sel_bg": 237,
-                        "dim": 59,  "run": 148, "bgm": 197, "job": 186},
+                        "dim": 245,  "run": 148, "bgm": 197, "job": 186},
 }
 THEME_NAMES = tuple(THEMES)
 THEME = "ncurses"                # 預設主題（ncurses 經典外觀：白字黑底 + 基本 8 色）
@@ -1403,8 +1403,8 @@ class UI:
         if self.newdir is not None:
             head = t("nd_in") + self.newdir + "▏"
             self.put(h - 3, 0, head, curses.A_BOLD)
-            self.put(h - 3, dwidth(head), t("nd_keys"),
-                     cp(P_DIM) | (curses.A_DIM if not _COLOR_OK else 0))
+            # 不疊 A_DIM：dim 色上再壓暗會讀不到，跟表頭當初踩的是同一個坑
+            self.put(h - 3, dwidth(head), t("nd_keys"), cp(P_DIM))
         elif self.editing_days:
             self.put(h - 3, 0, t("days_in") + self.daybuf + "▏", curses.A_BOLD)
         elif self.searching:

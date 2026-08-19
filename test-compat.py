@@ -365,6 +365,69 @@ def t_label_widths():
     return PASS, f"{len(set(k for k, _ in hits))} 個標籤 × 三語都放得下"
 
 
+def _xterm_rgb(i):
+    """xterm-256 索引 → RGB。前 16 色是慣用值，216 色立方 + 24 階灰是規格算得出來的。"""
+    if i < 16:
+        return [(0, 0, 0), (205, 0, 0), (0, 205, 0), (205, 205, 0), (0, 0, 238),
+                (205, 0, 205), (0, 205, 205), (229, 229, 229), (127, 127, 127),
+                (255, 0, 0), (0, 255, 0), (255, 255, 0), (92, 92, 255),
+                (255, 0, 255), (0, 255, 255), (255, 255, 255)][i]
+    if i < 232:
+        i -= 16
+        lv = [0, 95, 135, 175, 215, 255]
+        return (lv[i // 36], lv[(i // 6) % 6], lv[i % 6])
+    v = 8 + (i - 232) * 10
+    return (v, v, v)
+
+
+def _contrast(a, b):
+    """WCAG 對比度。"""
+    def lum(idx):
+        def ch(c):
+            c /= 255
+            return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+        r, g, bl = _xterm_rgb(idx)
+        return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(bl)
+    la, lb = lum(a), lum(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+
+@check("每個主題的對比都夠", "某個主題的文字在該底色上讀不到")
+def t_theme_contrast():
+    """逐主題算每組「前景／背景」的 WCAG 對比度。
+
+    這道是使用者回報「Tab 換候選…那行太暗」之後補的：一量才發現 `dim` 不是那一處的
+    問題，而是**八個主題有六個低於 3.0**，nord 只有 1.59——等於那個顏色到處都讀不到。
+    肉眼在自己慣用的那個主題上看不出其他七個的問題，所以要用算的。
+
+    門檻分兩級：**內文** 4.0（WCAG AA 對小字要求 4.5，終端機字型偏粗，取 4.0）、
+    **狀態記號**（`●`／`▪`／`⚙` 這種單一字元）2.5——它們是符號不是文章，
+    而且旁邊就有同義的文字欄位。
+    """
+    m = load_tool()
+    text_pairs = [("fg", "bg", 4.0), ("dim", "bg", 4.0), ("head", "bg", 4.0),
+                  ("fg", "sel_bg", 4.0),
+                  ("bar_fg", "bar_bg", 3.0)]     # 上下列是粗體大字，WCAG 大字門檻 3.0
+    mark_pairs = [(k, b, 2.5) for k in ("run", "bgm", "job") for b in ("bg", "sel_bg")]
+
+    bad, checked = [], 0
+    for name, th in m.THEMES.items():
+        if th is None:                            # default 不上色，沒有可算的顏色
+            continue
+        for a, b, floor in text_pairs + mark_pairs:
+            if a not in th or b not in th:
+                bad.append(f"{name}: 缺少 {a} 或 {b}"); continue
+            r = _contrast(th[a], th[b])
+            checked += 1
+            if r < floor:
+                bad.append(f"{name} {a}/{b}={r:.2f}<{floor}")
+    if not checked:
+        return FAIL, "一個主題都沒驗到——THEMES 的結構可能改了"
+    if bad:
+        return FAIL, "、".join(bad[:4]) + (f"…共 {len(bad)} 項" if len(bad) > 4 else "")
+    return PASS, f"{len(m.THEMES) - 1} 個主題 × {len(text_pairs + mark_pairs)} 組配對全部達標"
+
+
 @check("--list 三語欄位對齊（顯示寬度）", "表格右邊界參差，日文最明顯")
 def t_widths():
     """表頭、分隔線、每一資料列的『顯示寬度』必須完全相同。
@@ -952,7 +1015,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_new_dir_prompt, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_theme_contrast, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_new_dir_prompt, t_load):
         fn()
 
     if a.live:
