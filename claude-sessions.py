@@ -313,10 +313,11 @@ STR = {
  "d_pressk": ("按 K 終止這個程序（送 SIGTERM）",
                "Press K to terminate this process (SIGTERM)",
                "K でこのプロセスを終了（SIGTERM）"),
- "d_keys":  ("j/k 移動   Enter 開啟這個路徑   q 關閉",
-              "j/k move   Enter open this path   q close",
-              "j/k 移動   Enter このパスを開く   q 閉じる"),
- "d_close": ("按任意鍵關閉", "Press any key to close", "任意のキーで閉じる"),
+ "d_keys2": ("PgUp/PgDn 捲動   q 關閉", "PgUp/PgDn scroll   q close",
+              "PgUp/PgDn スクロール   q 閉じる"),
+ "d_keys":  ("j/k 選路徑   PgUp/PgDn 捲動   Enter 開啟   q 關閉",
+              "j/k pick path   PgUp/PgDn scroll   Enter open   q close",
+              "j/k パス選択   PgUp/PgDn スクロール   Enter 開く   q 閉じる"),
  # 回收桶
  "tr_empty": ("回收桶是空的", "Trash is empty", "ゴミ箱は空です"),
  "tr_nomani": ("(無 manifest)", "(no manifest)", "(manifest なし)"),
@@ -1726,34 +1727,38 @@ class UI:
         本來就是可讀的文字，只給路徑卻不能開，等於逼人離開工具再 cat 一次。
         """
         rows = [(x, None) if isinstance(x, str) else x for x in rows]
-        first = next((i for i, (_, pa) in enumerate(rows) if pa),
-                     next((i for i, (x, _) in enumerate(rows) if x.strip()), 0))
-        self.detail = {"rows": rows, "top": 0, "sel": first}
+        self.detail = {"rows": rows, "top": 0,
+                       "sel": next((i for i, (_, pa) in enumerate(rows) if pa), -1)}
+
+    def detail_picks(self):
+        """面板裡「可以拿來做事」的列＝帶路徑的那些。其餘只是資訊，停上去沒有意義。"""
+        return [i for i, (_, pa) in enumerate(self.detail["rows"]) if pa]
 
     def detail_move(self, delta):
-        """在面板裡移動游標，**跳過空白分隔列**，撞到頂／底就停住。
-
-        空行上的反白等於看不見——使用者會以為游標消失了，按幾下上就得按幾下下
-        才回得來。所以空行不是游標停得住的地方。
-        """
-        d = self.detail
-        rows = d["rows"]
+        """游標只在可開啟的路徑之間跳；沒有任何路徑時（殘留／回收桶面板）改成捲動。"""
+        d, picks = self.detail, self.detail_picks()
+        if not picks:
+            self.detail_scroll(1 if delta > 0 else -1)
+            return
         step = 1 if delta > 0 else -1
-        i = d["sel"]
-        for _ in range(abs(delta)):
-            j = i + step
-            while 0 <= j < len(rows) and not rows[j][0].strip():
-                j += step
-            if not (0 <= j < len(rows)):
-                break                             # 沒有下一個可停的列了
-            i = j
-        d["sel"] = i
+        k = picks.index(d["sel"]) if d["sel"] in picks else (0 if step > 0 else len(picks) - 1)
+        if d["sel"] in picks:
+            k = max(0, min(k + step, len(picks) - 1))
+        d["sel"] = picks[k]
+        self.detail_reveal()
 
-    def detail_edge(self, last):
-        """跳到第一個／最後一個非空白列。"""
-        d = self.detail
-        idx = range(len(d["rows"]) - 1, -1, -1) if last else range(len(d["rows"]))
-        d["sel"] = next((i for i in idx if d["rows"][i][0].strip()), 0)
+    def detail_reveal(self):
+        """把游標捲進可視範圍。"""
+        d, body = self.detail, self.detail_body()
+        if d["sel"] < d["top"]:
+            d["top"] = d["sel"]
+        elif d["sel"] >= d["top"] + body:
+            d["top"] = d["sel"] - body + 1
+
+    def detail_scroll(self, delta):
+        """捲動畫面，游標不動——面板上半部是純資訊，要讀就得能捲過去。"""
+        d, body = self.detail, self.detail_body()
+        d["top"] = max(0, min(d["top"] + delta, max(0, len(d["rows"]) - body)))
 
     def detail_body(self):
         """面板內可視的列數。與 draw_overlay 用同一個算法，不各寫一次。"""
@@ -1767,26 +1772,24 @@ class UI:
         bw = min(w - 4, max((dwidth(x) for x, _ in rows), default=20) + 6)
         bh = min(h - 4, len(rows) + 2)
         body = max(1, bh - 2)
-        d["sel"] = max(0, min(d["sel"], len(rows) - 1))
-        if d["sel"] < d["top"]:                   # 捲動跟著游標走
-            d["top"] = d["sel"]
-        elif d["sel"] >= d["top"] + body:
-            d["top"] = d["sel"] - body + 1
         d["top"] = max(0, min(d["top"], max(0, len(rows) - body)))
         y0, x0 = (h - bh) // 2, (w - bw) // 2
         for y in range(bh):                       # 先清出區域（無底色）
             self.put(y0 + y, x0, " " * bw)
         self.put(y0, x0, "─" * bw, cp(P_DIM))
         self.put(y0 + bh - 1, x0, "─" * bw, cp(P_DIM))
+        # 提示畫在下框上，不放進內容列——內容會捲，提示不能跟著捲走。
+        hint = t("d_keys") if self.detail_picks() else t("d_keys2")
+        if len(rows) > body:
+            hint = f"{d['top'] + body}/{len(rows)}   " + hint
+        self.put(y0 + bh - 1, x0 + 2, f" {fit(hint, max(4, bw - 6))} ", cp(P_DIM))
         for i, (txt, pa) in enumerate(rows[d["top"]:d["top"] + body]):
             # 游標所在列一律反白，**不管那列有沒有路徑**。原本只在帶路徑的列畫，
             # 於是游標走到資訊列時就「消失」——看起來像卡住，其實只是看不見，
             # 按幾下上就得按幾下下才回得來。
             attr = cp(P_SEL) | curses.A_BOLD if d["top"] + i == d["sel"] else cp(P_BASE)
             self.put(y0 + 1 + i, x0 + 2, fit(txt, bw - 4), attr)
-        if len(rows) > body:                      # 有捲動就標出位置
-            self.put(y0 + bh - 1, x0 + 2,
-                     f" {d['top'] + body}/{len(rows)} ", cp(P_DIM))
+
 
     # ---------- 動作 ----------
     def act_detail_project(self, cwd, stat):
@@ -1826,7 +1829,6 @@ class UI:
                          f"{rfit(ago(r['mtime']), 10)}")
         if len(rows) > 10:
             lines.append(t("d_more", n=len(rows) - 10))
-        lines += ["", t("d_close")]
         self.show_detail(lines)
 
     def act_detail_trash(self):
@@ -1847,7 +1849,7 @@ class UI:
                 lines.append(t("d_more", n=len(b["sessions"]) - 12))
         else:
             lines += [""] + dwrap(t("d_t_nomani"), 76)
-        self.show_detail(lines + ["", t("d_close")])
+        self.show_detail(lines)
 
     def act_detail_orphan(self):
         """殘留檢視的 `i`。三種列各有各的欄位，共用同一個覆蓋層。"""
@@ -1876,7 +1878,7 @@ class UI:
                      "", f"{fit(t('d_why'), LABEL_W)} {it['why']}",
                      "", t("d_cmd")] + ["  " + l for l in dwrap(it["cmd"], 76)]
             lines += ["", t("d_pressk")]
-        self.show_detail(lines + ["", t("d_close")])
+        self.show_detail(lines)
 
     def act_detail(self):
         if self.mode == "trash":
@@ -1926,7 +1928,6 @@ class UI:
                       t("d_pressr")]
         else:
             lines += ["", f"{fit(t('d_jobid'), LABEL_W)} {t('d_none')}"]
-        lines += ["", t("d_keys")]
         self.show_detail(lines)
 
     def act_delete(self):
@@ -2346,13 +2347,13 @@ class UI:
                 elif c in (ord("k"), curses.KEY_UP):
                     self.detail_move(-1)
                 elif c == curses.KEY_NPAGE:
-                    self.detail_move(body)
+                    self.detail_scroll(body)
                 elif c == curses.KEY_PPAGE:
-                    self.detail_move(-body)
+                    self.detail_scroll(-body)
                 elif c == ord("g"):
-                    self.detail_edge(False)
+                    d["top"] = 0
                 elif c == ord("G"):
-                    self.detail_edge(True)
+                    self.detail_scroll(len(d["rows"]))
                 elif c in (10, 13, curses.KEY_ENTER):
                     pa = d["rows"][d["sel"]][1] if 0 <= d["sel"] < len(d["rows"]) else None
                     if pa:

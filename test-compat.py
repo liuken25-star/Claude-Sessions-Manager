@@ -1218,11 +1218,14 @@ def t_dwrap():
 
 @check("i 面板的游標永遠看得見且會卡在兩端", "按上之後反白消失，要按同樣次數的下才回得來")
 def t_detail_cursor():
-    """面板的游標不能停在空白列，也不能撞牆之後還繼續往外算。
+    """游標只落在「可開啟的路徑」列上，每次移動都看得見，兩端撞牆即停。
 
-    使用者回報的形狀是：「在頂端按上，反光就不見了；按兩下上就要按兩下下才回到第一行」。
-    兩個原因疊在一起——反白只畫在帶路徑的列（走到資訊列就看不見），
-    以及游標會停在空白分隔列（反白畫了也等於沒畫）。
+    使用者回報「在頂端按上，反光就不見了；按兩下上就要按兩下下才回到第一行」——
+    原因不是沒夾範圍（四種檢視六種按鍵都夾得好好的），而是游標走到**不能做事的列**
+    上時反白畫不出來。後來改成游標只在路徑列之間跳：停在資訊列本來就沒有意義。
+
+    面板開場停在最上面（先讓人讀資訊），所以游標可能還在畫面外——
+    但**只要按過一次 j/k 就必須看得見**，這才是使用者真正在意的性質。
     """
     m = load_tool()
     rows = m.load()
@@ -1251,37 +1254,43 @@ def t_detail_cursor():
             ui.draw_overlay(ui.detail)
             return next((tx for a, tx in hits if a and tx), None)
 
-        for _ in range(40):                        # 一路往上，每一步都要看得到反白
-            if highlighted() is None:
-                return FAIL, f"sel={ui.detail['sel']} 這一列沒有可見的反白"
-            ui.detail_move(-1)
-        top = ui.detail["sel"]
-        if top < 0:
-            return FAIL, f"游標跑到負的：{top}"
-        if not ui.detail["rows"][top][0].strip():
-            return FAIL, "游標停在空白列上"
+        picks = ui.detail_picks()
+        if len(picks) < 2:
+            return SKIP, "這條 session 的可開啟路徑太少，測不出移動"
 
-        ui.detail_move(-1)                         # 已在頂端，再按上不能有變化
-        if ui.detail["sel"] != top:
-            return FAIL, f"頂端還能再往上：{top} → {ui.detail['sel']}"
-        ui.detail_move(1)                          # 按一次下就要立刻動一格
-        if ui.detail["sel"] == top:
-            return FAIL, "在頂端按上再按下，游標沒有立刻移動（撞牆時多算了）"
-
-        ui.detail_edge(True)                       # 底端同理
-        bot = ui.detail["sel"]
-        if not ui.detail["rows"][bot][0].strip():
-            return FAIL, "G 跳到了空白列"
-        for _ in range(5):
+        for _ in range(40):                        # 一路往下，每按一次都要看得見
             ui.detail_move(1)
+            if ui.detail["sel"] not in picks:
+                return FAIL, f"游標停在不能做事的列上：{ui.detail['sel']}"
+            if highlighted() is None:
+                return FAIL, f"移動後 sel={ui.detail['sel']} 沒有可見的反白"
+        bot = ui.detail["sel"]
+        if bot != picks[-1]:
+            return FAIL, f"往下撞牆應停在最後一個路徑 {picks[-1]}，實際 {bot}"
+        ui.detail_move(1)
         if ui.detail["sel"] != bot:
-            return FAIL, f"底端還能再往下：{bot} → {ui.detail['sel']}"
-        ui.detail_move(-1)
+            return FAIL, "底端還能再往下"
+        ui.detail_move(-1)                         # 撞牆後按一次就要立刻回頭
         if ui.detail["sel"] == bot:
-            return FAIL, "在底端按下再按上，游標沒有立刻移動"
+            return FAIL, "在底端按下再按上，游標沒有立刻移動（撞牆時多算了）"
+
+        for _ in range(40):
+            ui.detail_move(-1)
+            if highlighted() is None:
+                return FAIL, f"往上移動後 sel={ui.detail['sel']} 沒有可見的反白"
+        if ui.detail["sel"] != picks[0]:
+            return FAIL, f"往上撞牆應停在第一個路徑 {picks[0]}，實際 {ui.detail['sel']}"
+        ui.detail_move(1)
+        if ui.detail["sel"] == picks[0]:
+            return FAIL, "在頂端按上再按下，游標沒有立刻移動"
+
+        before = ui.detail["sel"]                   # PgUp/PgDn 只捲畫面，不動游標
+        ui.detail_scroll(-99)
+        if ui.detail["top"] != 0 or ui.detail["sel"] != before:
+            return FAIL, "PgUp 應該只捲畫面、不動游標"
     finally:
         m.cp = orig_cp
-    return PASS, "反白全程可見、跳過空白列、兩端撞牆即停"
+    return PASS, "游標只落在路徑列、移動必可見、兩端撞牆即停、PgUp 不動游標"
 
 
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")

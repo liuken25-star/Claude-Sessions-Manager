@@ -128,7 +128,7 @@ Without a TTY (pipes, redirection) it falls back to `--list` automatically.
 | `j`/`k`, `↑`/`↓`, `PgUp`/`PgDn`, `g`/`G` | move |
 | `Enter` | **open in this terminal**: not running → `claude -r`, running in background → `claude attach`; returns to the list on exit |
 | `n` / `N` | new session / **new but with nothing recorded**. Asks for the directory first, prefilled with the project under the cursor; `Tab` cycles known directories, `Enter` starts |
-| `i` | details (every path deletion would touch, days until auto-delete, job info). **Scrolls**, and `Enter` on a path row opens it — a transcript shows as a conversation, a directory lists its contents, a text file shows its text. Also works in the **leftover view** and on a **group header** |
+| `i` | details (every path deletion would touch, days until auto-delete, job info). **Scrolls** (`PgUp`/`PgDn`), `j`/`k` jump between the **openable paths**, and `Enter` opens one — a transcript shows as a conversation, a directory lists its contents, a text file shows its text. Also works in the **leftover view** and on a **group header** |
 | `Space` / `a` | select / select all (`Space` on a group header takes the whole group) |
 | `Tab` / `←` `→` | grouped ⇄ flat view (**grouped by default**) / collapse and expand |
 | `/` | search names, UUIDs, cwd (CJK input works) |
