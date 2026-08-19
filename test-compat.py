@@ -967,6 +967,98 @@ def t_readme_counts():
     return PASS, f"兩份 README 都寫 {actual} 項，與註冊清單一致"
 
 
+@check("UI 字串沒有 markdown 語法", "終端機會原樣印出 ** 星號")
+def t_no_markdown():
+    """`**粗體**` 在終端機不會變粗，只會多出兩對星號。
+
+    這條是實作回收桶檢視時發現的：確認訊息寫成「將**永久刪除**」，
+    在畫面上就是字面的星號。文件寫慣了很容易漏進 UI 字串。
+    """
+    m = load_tool()
+    bad = [f"{k}/{m.LANGS[i]}" for k, vals in m.STR.items()
+           for i, v in enumerate(vals) if "**" in v or "`" in v]
+    if bad:
+        return FAIL, "、".join(bad[:5]) + (f"…共 {len(bad)} 個" if len(bad) > 5 else "")
+    return PASS, f"{len(m.STR)} 個字串都沒有 ** 或反引號"
+
+
+@check("回收桶檢視：列出、還原、永久刪除", "t 看不到回收桶或還原壞掉")
+def t_trash_view():
+    """整條流程在暫存目錄裡跑：列出兩批（一批有 manifest、一批沒有）、
+    還原、永久刪除。**不碰使用者真實的回收桶**。
+
+    還原是這個工具唯一「把東西寫回 ~/.claude」的動作，而它出過事
+    （`--restore` 吃絕對路徑那次），所以連按兩次的閘門要驗。
+    """
+    m = load_tool()
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    keep = (m.CLAUDE, m.TRASH, m.HIST, m.PROJECTS)
+    try:
+        m.CLAUDE, m.TRASH, m.HIST, m.PROJECTS = tmp, tmp / ".trash", tmp / "history.jsonl", tmp / "projects"
+        m.HIST.write_text('{"sessionId":"keep","display":"保留"}\n', encoding="utf-8")
+        b1 = m.TRASH / "20260818-222904"
+        (b1 / "projects" / "-home-x").mkdir(parents=True)
+        (b1 / "projects" / "-home-x" / "aaaa1111.jsonl").write_text("{}", encoding="utf-8")
+        (b1 / "history-removed.jsonl").write_text(
+            '{"sessionId":"aaaa1111","display":"被刪的"}\n', encoding="utf-8")
+        (b1 / "manifest.json").write_text(json.dumps(
+            {"when": "2026-08-18 22:29:04", "history_lines": 1,
+             "sessions": [{"uuid": "aaaa1111-2222-3333-4444-555566667777",
+                           "name": "測試", "cwd": "/home/x"}]}, ensure_ascii=False),
+            encoding="utf-8")
+        b2 = m.TRASH / "20260818-221452"
+        b2.mkdir(parents=True)
+        (b2 / "stray.jsonl").write_text("{}", encoding="utf-8")   # 沒有 manifest 的舊批次
+
+        batches = m.scan_trash()
+        if len(batches) != 2:
+            return FAIL, f"掃到 {len(batches)} 批，應該是 2"
+        if batches[0]["name"] != "20260818-222904":
+            return FAIL, "沒有把最新的排在前面"
+        if batches[1]["manifest"]:
+            return FAIL, "沒有 manifest 的批次被誤判成有"
+
+        class FakeScr:
+            def getmaxyx(self): return (24, 120)
+            def erase(self): pass
+            def refresh(self): pass
+
+        ui = m.UI.__new__(m.UI)
+        ui.s = FakeScr(); ui.rows = []; ui.orph = []; ui.trash = batches
+        ui.reset_state()
+        ui.mode, ui.sel = "trash", 0
+        ui.refresh_data = lambda: None
+
+        ui.act_detail()                            # i 要看得到 manifest 內容
+        if not ui.detail or not any("測試" in l for l in ui.detail):
+            return FAIL, "i 面板沒有列出 manifest 裡的 session"
+
+        ui.act_restore()                           # 第一次只確認
+        if (tmp / "projects" / "-home-x" / "aaaa1111.jsonl").exists():
+            return FAIL, "第一次按 Enter 就還原了"
+        if not ui.pending_restore:
+            return FAIL, "第一次按 Enter 沒有進入確認狀態"
+
+        ui.act_restore()                           # 第二次才動手
+        if not (tmp / "projects" / "-home-x" / "aaaa1111.jsonl").exists():
+            return FAIL, "第二次按 Enter 沒有把 transcript 還原"
+        if "被刪的" not in m.HIST.read_text(encoding="utf-8"):
+            return FAIL, "history 行沒有併回去"
+
+        ui.trash = m.scan_trash()
+        ui.sel = next(i for i, b in enumerate(ui.trash) if b["name"] == "20260818-221452")
+        ui.act_trash_rm()                          # 永久刪除也要兩段
+        if not b2.exists():
+            return FAIL, "第一次按 d 就永久刪掉了"
+        ui.act_trash_rm()
+        if b2.exists():
+            return FAIL, "第二次按 d 沒有刪掉"
+    finally:
+        m.CLAUDE, m.TRASH, m.HIST, m.PROJECTS = keep
+        shutil.rmtree(tmp, ignore_errors=True)
+    return PASS, "列出兩批、i 看得到內容、Enter×2 還原、d×2 永久刪除"
+
+
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
 def t_load():
     m = load_tool()
@@ -1124,7 +1216,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_theme_contrast, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_new_dir_prompt, t_transcript_view, t_readme_counts, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_theme_contrast, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_new_dir_prompt, t_transcript_view, t_readme_counts, t_no_markdown, t_trash_view, t_load):
         fn()
 
     if a.live:

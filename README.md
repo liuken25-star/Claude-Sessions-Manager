@@ -28,13 +28,13 @@ stop, clean up, delete. Pure Python standard library (`curses`), **no dependenci
 | **Open / resume** | `Enter` resumes in this terminal (`claude -r` when idle, `claude attach` when it is running in the background) and returns to the list on exit |
 | **Start a session** | `n` asks for the directory first (defaulting to the project under the cursor, `Tab` cycles known ones); `N` starts one that records **nothing** |
 | **Delete** | `d` removes a session's **full on-disk footprint** — transcript, `file-history/`, `todos/`, its job, its plan, and its lines in `history.jsonl` |
-| **Trash** | Deleting moves to `~/.claude/.trash/<timestamp>/` instead of unlinking, with a manifest, and `--restore` brings a whole batch back |
+| **Trash** | Deleting moves to `~/.claude/.trash/<timestamp>/` instead of unlinking, with a manifest. `t` browses the batches in the TUI — `Enter` restores, `d` deletes forever — and `--trash` / `--restore` do the same from the CLI |
 | **Stop and clean up** | `K` stops (background goes through `claude stop`, keeping the conversation); `R` removes a job with `claude rm` |
 | **Find leftovers** | `o` lists orphaned processes from dropped SSH connections and jobs whose conversation is gone |
 | **Group and search** | Grouped by project (the default), `/` searches names, UUIDs and cwd (CJK input works), and selections can be batched |
 | **Retention** | Shows `cleanupPeriodDays` and how many days each session has left; `c` changes it |
 | **Languages and themes** | English / 繁體中文 / 日本語 with auto-detection, nine colour themes, both remembered |
-| **Compatibility tests** | `test-compat.py` freezes "is Claude Code still shaped like this?" into 29 runnable checks |
+| **Compatibility tests** | `test-compat.py` freezes "is Claude Code still shaped like this?" into 31 runnable checks |
 
 ## What it fills in
 
@@ -142,6 +142,7 @@ Without a TTY (pipes, redirection) it falls back to `--list` automatically.
 | `c` | change `cleanupPeriodDays` |
 | **`L`** | cycle the interface language (remembered) |
 | **`T`** | cycle the colour theme (9 of them, remembered) |
+| **`t`** | **trash view**: every delete batch with its time, session count and size. `i` shows the contents, `Enter` restores (press twice), `d` deletes it forever (press twice) |
 | `o` / `r` / `q` | leftover view / rescan / quit |
 
 ### Status column (three independent cells)
@@ -278,10 +279,10 @@ Live checks (dispatches a throwaway background task, cleaned up afterwards)
   ✓ claude stop ends the process, keeps the job    job kept, pid gone
   ✓ claude rm removes the job, keeps the conversation   job gone, conversation intact
 
-Claude Code 2.1.234   33 passed   0 failed   0 skipped
+Claude Code 2.1.234   35 passed   0 failed   0 skipped
 ```
 
-- **29 static checks**: read-only plus help-text comparison; no quota spent, nothing written
+- **31 static checks**: read-only plus help-text comparison; no quota spent, nothing written
 - **4 live checks** (`--live`): dispatch a throwaway background task to verify the job
   lifecycle, cleaned up when done
 - Every failure states **which feature it breaks**, pointing straight at what to fix

@@ -28,13 +28,13 @@
 | **開啟／接續** | `Enter` 在此終端機接續（未執行走 `claude -r`、背景中走 `claude attach`），離開後回到清單 |
 | **開新 session** | `n` 先問目錄（預設是游標指著的 project，`Tab` 循環已知目錄）；`N` 開新但**完全不留紀錄** |
 | **刪除** | `d` 清掉該 session 的**完整 on-disk 足跡**——transcript、`file-history/`、`todos/`、job、plan、`history.jsonl` 的對應行 |
-| **回收桶** | 刪除是搬進 `~/.claude/.trash/<時間戳>/` 而非 `unlink`，附 manifest，`--restore` 整批還原 |
+| **回收桶** | 刪除是搬進 `~/.claude/.trash/<時間戳>/` 而非 `unlink`，附 manifest。`t` 在 TUI 裡瀏覽每一批的內容、`Enter` 還原、`d` 永久刪除；CLI 則是 `--trash` / `--restore` |
 | **停止與清理** | `K` 停止（背景走 `claude stop`，保留對話）、`R` 清 job（`claude rm`） |
 | **殘留偵測** | `o` 找出 SSH 斷線留下的孤兒程序、以及對話已不存在的 job |
 | **分組與搜尋** | 依 project 分組（預設）、`/` 搜尋名稱／UUID／cwd（支援中日韓輸入）、批次多選 |
 | **保留期** | 顯示 `cleanupPeriodDays` 與每條的剩餘天數，`c` 直接改 |
 | **多語言與主題** | 繁中／English／日本語自動偵測，9 種配色主題，兩者都記住 |
-| **相容性測試** | `test-compat.py` 把「Claude Code 還是不是那樣」固化成 29 項可執行檢查 |
+| **相容性測試** | `test-compat.py` 把「Claude Code 還是不是那樣」固化成 31 項可執行檢查 |
 
 ## 它補的是什麼
 
@@ -142,6 +142,7 @@ TUI 裡按 **`T`** 循環切換並存檔（與 `L` 同一個設定檔）。
 | `c` | 修改 `cleanupPeriodDays` |
 | **`L`** | 循環切換介面語言（中文 → English → 日本語，選擇會記住） |
 | **`T`** | 循環切換配色主題（9 種，選擇會記住） |
+| **`t`** | **回收桶檢視**：列出每一批刪除（時間、幾條 session、大小）。`i` 看內容、`Enter` 還原（連按兩次）、`d` 永久刪除（連按兩次） |
 | `o` / `r` / `q` | 殘留檢視／重新掃描／離開 |
 
 ### 狀態欄（三格，彼此獨立）
@@ -267,10 +268,10 @@ Claude Code 2.1.234
   ✓ claude stop 結束程序但保留 job                    job 保留、pid 消失，與假設一致
   ✓ claude rm 刪 job 但保留對話                       job 已刪、對話完好
 
-Claude Code 2.1.234　通過 33　失敗 0　略過 0
+Claude Code 2.1.234　通過 35　失敗 0　略過 0
 ```
 
-- **靜態 29 項**：唯讀 ＋ help 文字比對，不花額度、不寫任何檔
+- **靜態 31 項**：唯讀 ＋ help 文字比對，不花額度、不寫任何檔
 - **動態 4 項**（`--live`）：派一個拋棄式背景任務驗證 job 生命週期，結束後自動清除
 - 每項失敗都附「**影響什麼功能**」，直接指出要修哪裡
 - 五道防回歸斷言：**全檔未定義名稱掃描**（ast，不需 pyflakes）、

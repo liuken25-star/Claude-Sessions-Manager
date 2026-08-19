@@ -109,9 +109,9 @@ STR = {
  "menu1":   ("Enter 開啟   v 檢視對話   E 匯出   i 詳情   n 新開   N 新開(不留)   Space 選取   a 全選",
              "Enter open  v view chat  E export  i info  n new  N new(no save)  Space select  a all",
              "Enter 開く  v 会話表示  E 書き出し  i 詳細  n 新規  N 新規(保存なし)  Space 選択  a 全選択"),
- "menu2":   ("Tab 分組    / 搜尋   d 刪除     K 停止   R 清 job   o 殘留   L 語言   T 主題   q 離開",
-             "Tab group  / search  d delete   K stop   R clean job  o leftover  L lang  T theme  q quit",
-             "Tab グループ / 検索   d 削除     K 停止   R job 整理  o 残留   L 言語   T テーマ  q 終了"),
+ "menu2":   ("Tab 分組   / 搜尋   d 刪除   K 停止   R 清 job   o 殘留   t 回收桶   L 語言   T 主題   q 離開",
+             "Tab group  / search  d delete  K stop  R clean job  o leftover  t trash  L lang  T theme  q quit",
+             "Tab グループ / 検索  d 削除  K 停止  R job 整理  o 残留  t ゴミ箱  L 言語  T テーマ  q 終了"),
  "menu1o":  ("j/k 移動   i 詳情   K 終止程序   R 清 job",
              "j/k move   i info   K kill proc   R clean job",
              "j/k 移動   i 詳細   K プロセス終了   R job 整理"),
@@ -121,6 +121,39 @@ STR = {
  "empty":   ("（沒有符合的項目）", "(nothing matches)", "（該当なし）"),
  "notitle": ("(無標題)", "(untitled)", "(無題)"),
  "search":  ("搜尋: ", "Search: ", "検索: "),
+ "t_trash":  ("回收桶 {n} 批（{s}）", "{n} trash batches ({s})", "ゴミ箱 {n} 件（{s}）"),
+ "c_when":   ("刪除時間", "Deleted", "削除日時"),
+ "c_batch":  ("批次", "Batch", "バッチ"),
+ "c_cnt":    ("內容", "Contents", "内容"),
+ "tr_sess":  ("{n} 條", "{n} sess", "{n} 件"),
+ "tr_files": ("{n} 檔", "{n} files", "{n} ファイル"),
+ "tr_none":  ("（回收桶是空的）", "(trash is empty)", "（ゴミ箱は空です）"),
+ "tr_ask":   ("⚠ 將還原「{p}」：{n} 條 session（現存同名檔案不覆蓋）—— 再按一次 Enter 確認",
+               "⚠ Will restore \"{p}\": {n} session(s); existing files are never overwritten "
+               "— press Enter again",
+               "⚠「{p}」を復元：{n} 件（既存ファイルは上書きしません）—— もう一度 Enter"),
+ "tr_ok":    ("已還原 {n} 個路徑、{h} 行 history（略過 {s} 個已存在）",
+               "Restored {n} paths and {h} history lines ({s} already existed)",
+               "{n} パスと history {h} 行を復元（{s} 件は既存のためスキップ）"),
+ "tr_rmask": ("⚠ 將永久刪除回收桶批次「{p}」（{n} 個檔案，無法還原）—— 再按一次 d 確認",
+               "⚠ Will permanently delete trash batch \"{p}\" ({n} files, unrecoverable) "
+               "— press d again",
+               "⚠ ゴミ箱バッチ「{p}」を完全削除（{n} ファイル、復元不可）—— もう一度 d"),
+ "tr_rmok":  ("已永久刪除 {p}", "Permanently deleted {p}", "{p} を完全削除しました"),
+ "tr_fail":  ("失敗：{e}", "Failed: {e}", "失敗：{e}"),
+ "menu1t":   ("j/k 移動   Enter 還原   i 內容   d 永久刪除",
+               "j/k move   Enter restore   i contents   d delete forever",
+               "j/k 移動   Enter 復元   i 内容   d 完全削除"),
+ "menu2t":   ("t 回 session   r 重掃   L 語言   q 離開", "t back   r rescan   L lang   q quit",
+               "t 戻る   r 再スキャン   L 言語   q 終了"),
+ "d_t_when": ("刪除時間", "Deleted at", "削除日時"),
+ "d_t_dir":  ("回收桶目錄", "Trash dir", "ゴミ箱"),
+ "d_t_files":("檔案數", "Files", "ファイル数"),
+ "d_t_hist": ("history 行", "history lines", "history 行"),
+ "d_t_sess": ("這批的 session：", "Sessions in it:", "含まれる session："),
+ "d_t_nomani":("（沒有 manifest —— 舊版或中斷的刪除，仍可還原檔案）",
+                "(no manifest — an old or interrupted delete; files can still be restored)",
+                "（manifest なし —— 旧版または中断された削除。ファイルは復元可能）"),
  "v_user":   ("你", "You", "あなた"),
  "v_assistant":("Claude", "Claude", "Claude"),
  "v_meta":   ("（系統注入）", "(injected)", "（システム注入）"),
@@ -313,13 +346,13 @@ STR = {
  "h_entry": ("只列此 entrypoint（cli / claude-vscode / sdk-cli）",
              "only this entrypoint (cli / claude-vscode / sdk-cli)",
              "この entrypoint のみ（cli / claude-vscode / sdk-cli）"),
- "h_lang":  ("介面語言，**只影響本次執行**；auto = 清除已存偏好。要永久改請在 TUI 按 L",
-             "interface language, **this run only**; auto = clear saved preference. Press L in the TUI to make it stick",
-             "表示言語（**今回のみ**）。auto = 保存済みの設定を消去。恒久的な変更は TUI の L キー"),
+ "h_lang":  ("介面語言，只影響本次執行；auto = 清除已存偏好。要永久改請在 TUI 按 L",
+             "interface language, this run only; auto = clear saved preference. Press L in the TUI to make it stick",
+             "表示言語（今回のみ）。auto = 保存済みの設定を消去。恒久的な変更は TUI の L キー"),
  "themeset": ("主題：{v}", "Theme: {v}", "テーマ：{v}"),
- "h_theme":  ("配色主題（**只影響本次執行**）；list = 列出全部。要永久改請在 TUI 按 T",
-              "color theme (**this run only**); list = show all. Press T in the TUI to make it stick",
-              "配色テーマ（**今回のみ**）。list = 一覧表示。恒久的な変更は TUI の T キー"),
+ "h_theme":  ("配色主題（只影響本次執行）；list = 列出全部。要永久改請在 TUI 按 T",
+              "color theme (this run only); list = show all. Press T in the TUI to make it stick",
+              "配色テーマ（今回のみ）。list = 一覧表示。恒久的な変更は TUI の T キー"),
  "themes":   ("可用主題：", "Available themes: ", "利用可能なテーマ："),
  "lang_auto": ("已清除語言偏好，回到自動偵測：{v}", "Cleared saved language; auto-detecting: {v}",
                "言語設定を消去し自動判定に戻しました：{v}"),
@@ -1136,6 +1169,78 @@ def cli_list(rows, as_json=False):
           + (t("soon_cli", n=len(soon)) if soon else ""))
 
 
+def trash_name_ok(name):
+    """回收桶的目錄名檢查。不是防惡意輸入，是防手滑：
+
+    `TRASH / name` 在 name 為絕對路徑時，pathlib 會把整段路徑取代掉
+    （`Path("/a/b") / "/Users/x"` → `/Users/x`），於是還原迴圈會拿家目錄當來源，
+    把使用者的檔案一個一個搬進 ~/.claude。實際發生過。
+    """
+    if pathlib.Path(name).is_absolute() or os.sep in name or name in ("", ".", ".."):
+        return False
+    try:                                  # 符號連結、`..` 之類仍可能跑出去
+        (TRASH / name).resolve().relative_to(TRASH.resolve())
+    except ValueError:
+        return False
+    return True
+
+
+def scan_trash():
+    """回收桶的內容，供 CLI 與 TUI 共用。manifest 壞掉或沒有也照樣列出來——
+    那種批次通常來自舊版或中斷的刪除，使用者更需要看到它存在。"""
+    out = []
+    if not TRASH.is_dir():
+        return out
+    for d in sorted(TRASH.iterdir(), reverse=True):
+        if not d.is_dir():
+            continue
+        try:
+            man = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+        except Exception:
+            man = {}
+        files = [f for f in d.rglob("*") if f.is_file()]
+        out.append({"name": d.name, "path": d, "when": man.get("when", ""),
+                    "sessions": man.get("sessions", []),
+                    "history": man.get("history_lines", 0),
+                    "manifest": bool(man), "files": len(files),
+                    "size": sum(f.stat().st_size for f in files),
+                    "mtime": d.stat().st_mtime})
+    return out
+
+
+def restore_batch(name, log=None):
+    """把某次刪除的內容搬回原位，並把 history 行併回去。
+
+    回傳 (成功搬回, 略過, history 併回行數)。`log` 給 CLI 印每一筆用。
+    """
+    d = TRASH / name
+    back, skip = 0, 0
+    for src in sorted(d.rglob("*")):
+        if not src.is_file() or src.parent == d:
+            continue                                   # manifest / history 備份不還原到原位
+        rel = src.relative_to(d)
+        dst = CLAUDE / rel
+        if dst.exists():
+            skip += 1
+            if log: log(t("tr_skip", r=rel))
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dst))
+        back += 1
+        if log: log(t("tr_back", r=rel))
+    hb = 0
+    hr = d / "history-removed.jsonl"
+    if hr.exists() and HIST.exists():
+        lines = [l for l in HIST.read_text(encoding="utf-8").splitlines() if l.strip()]
+        add = [l for l in hr.read_text(encoding="utf-8").splitlines()
+               if l.strip() and l not in lines]
+        if add:
+            HIST.write_text("\n".join(lines + add) + "\n", encoding="utf-8")
+            hb = len(add)
+            if log: log(t("tr_hback", n=hb))
+    return back, skip, hb
+
+
 def cli_trash():
     """列出回收桶內容。"""
     if not TRASH.is_dir() or not any(TRASH.iterdir()):
@@ -1154,41 +1259,13 @@ def cli_trash():
 
 
 def cli_restore(name):
-    """把某次刪除的內容搬回原位，並把 history 行併回去。
-
-    `name` 必須是回收桶裡的**目錄名**。這裡的檢查不是防惡意輸入，是防手滑：
-    `TRASH / name` 在 name 為絕對路徑時，pathlib 會把整段路徑取代掉
-    （`Path("/a/b") / "/Users/x"` → `/Users/x`），於是下面那個迴圈會拿家目錄
-    當來源，把使用者的檔案一個一個搬進 ~/.claude。實際發生過。
-    """
-    if pathlib.Path(name).is_absolute() or os.sep in name or name in ("", ".", ".."):
+    """`--restore` 的入口；實際搬移在 restore_batch()，TUI 走同一條。"""
+    if not trash_name_ok(name):
         sys.exit(t("tr_bad", p=name))
     d = TRASH / name
-    try:                                  # 符號連結、`..` 之類仍可能跑出去
-        d.resolve().relative_to(TRASH.resolve())
-    except ValueError:
-        sys.exit(t("tr_bad", p=name))
     if not d.is_dir():
         sys.exit(t("tr_notfound", p=d))
-    back = 0
-    for src in d.rglob("*"):
-        if not src.is_file() or src.parent == d:
-            continue                                   # manifest / history 備份不還原到原位
-        rel = src.relative_to(d)
-        dst = CLAUDE / rel
-        if dst.exists():
-            print(t("tr_skip", r=rel)); continue
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(src), str(dst))
-        print(t("tr_back", r=rel))
-        back += 1
-    hr = d / "history-removed.jsonl"
-    if hr.exists() and HIST.exists():
-        lines = [l for l in HIST.read_text(encoding="utf-8").splitlines() if l.strip()]
-        add = [l for l in hr.read_text(encoding="utf-8").splitlines() if l.strip() and l not in lines]
-        if add:
-            HIST.write_text("\n".join(lines + add) + "\n", encoding="utf-8")
-            print(t("tr_hback", n=len(add)))
+    back, _, _ = restore_batch(name, log=print)
     print("\n" + t("tr_done", n=back, p=d))
 
 
@@ -1344,12 +1421,13 @@ class UI:
         self.s = stdscr
         self.rows = load()
         self.orph = orphans()
+        self.trash = scan_trash()
         self.reset_state()
 
     def reset_state(self):
         """把所有 UI 狀態設成初始值。與資料載入分開，測試才能餵假資料再叫這個——
         不然每加一個狀態欄位，那些手動組 UI 的檢查就會壞一次。"""
-        self.mode = "sessions"          # sessions | orphans
+        self.mode = "sessions"          # sessions | orphans | trash
         self.sel = 0
         self.top = 0
         self.query = ""
@@ -1362,6 +1440,7 @@ class UI:
         self.pending_delete = None      # 需連按兩次 d
         self.pending_kill = None        # busy session 需連按兩次 K
         self.pending_rm = None          # 清除 job需連按兩次 R
+        self.pending_restore = None     # 回收桶的還原／永久刪除需連按兩次
         self.detail = None
         self.picked = set()             # 已選取的 uuid
         self.grouped = True             # 依 project 分組（預設）
@@ -1373,6 +1452,8 @@ class UI:
 
     # ---------- 資料 ----------
     def items(self):
+        if self.mode == "trash":
+            return self.trash
         if self.mode == "orphans":
             return self.orph
         if not self.query:
@@ -1389,6 +1470,8 @@ class UI:
         必須攤平成單一清單，每個元素標明種類。
         """
         items = self.items()
+        if self.mode == "trash":
+            return [("trash", b, None) for b in items]
         if self.mode == "orphans":
             return [("orphan", p, None) for p in items]
         if not self.grouped:
@@ -1411,7 +1494,7 @@ class UI:
         d = self.display()
         if 0 <= self.sel < len(d):
             kind, obj, _ = d[self.sel]
-            return obj if kind in ("session", "orphan") else None
+            return obj if kind in ("session", "orphan", "trash") else None
         return None
 
     def current_entry(self):
@@ -1433,6 +1516,8 @@ class UI:
             return ("header", obj)
         if kind == "session":
             return ("session", obj["uuid"])
+        if kind == "trash":
+            return ("trash", obj["name"])
         return ("orphan", str(obj.get("job") or obj.get("pid") or obj.get("dir")))
 
     def restore_sel(self, key):
@@ -1442,6 +1527,7 @@ class UI:
             for i, (kind, obj, _) in enumerate(d):
                 k = (("header", obj) if kind == "header" else
                      ("session", obj["uuid"]) if kind == "session" else
+                     ("trash", obj["name"]) if kind == "trash" else
                      ("orphan", str(obj.get("job") or obj.get("pid") or obj.get("dir"))))
                 if k == key:
                     self.sel = i
@@ -1450,8 +1536,9 @@ class UI:
 
     def refresh_data(self):
         key = self.sel_key()
-        self.rows, self.orph = load(), orphans()
+        self.rows, self.orph, self.trash = load(), orphans(), scan_trash()
         self.pending_delete = self.pending_kill = self.pending_rm = None
+        self.pending_restore = None
         self.restore_sel(key)
 
     # ---------- 繪製 ----------
@@ -1513,6 +1600,10 @@ class UI:
                      + t("t_ret", d=days, tag="" if explicit else t("t_def"))
                      + (t("t_soon", n=soon) if soon else "")
                      + (t("t_jobs", n=stale) if stale else "") + " ")
+        elif self.mode == "trash":
+            tot = sum(b["size"] for b in self.trash)
+            title = (f" claude-sessions  ·  Claude Code {claude_version()}   "
+                     + t("t_trash", n=len(self.trash), s=f"{tot // 1024} KB") + " ")
         else:
             nj = sum(1 for x in self.orph if x.get("type") == "job")
             np_ = len(self.orph) - nj
@@ -1529,6 +1620,9 @@ class UI:
                    + rfit(t("c_size"), 8) + rfit(t("c_msgs"), 6) + rfit(t("c_last"), 10))
             if self.grouped:
                 hdr = "  " + hdr
+        elif self.mode == "trash":
+            hdr = ("   " + fit(t("c_batch"), 18) + fit(t("c_when"), 20)
+                   + rfit(t("c_cnt"), 10) + rfit(t("c_size"), 10) + "  " + fit(t("c_name"), 30))
         else:
             hdr = "   " + fit(t("c_kind"), 8) + " " + fit(t("c_id"), 12) + fit(t("c_why"), 46)
         # 表頭：用強調色 + 粗體 + 底線。先前是 dim 色再疊 A_DIM，暗上加暗導致難讀。
@@ -1565,6 +1659,12 @@ class UI:
                         f"{fit(src_label(it), 7)} "
                         f"{rfit(str(it['size'] // 1024) + 'K', 8)}{rfit(it['msgs'] or '-', 6)}"
                         f"{rfit(ago(it['mtime']), 10)}")
+            elif kind == "trash":
+                first = it["sessions"][0]["name"] if it["sessions"] else ""
+                line = (f"   {fit(it['name'], 18)}{fit(it['when'] or '-', 20)}"
+                        + rfit(t("tr_sess", n=len(it["sessions"])) if it["manifest"]
+                               else t("tr_files", n=it["files"]), 10)
+                        + rfit(f"{it['size'] // 1024} KB", 10) + "  " + fit(first, 30))
             else:                                   # 殘留檢視
                 if it.get("type") == "job":
                     line = f"   {fit(t('k_job'),8)} {it['job']:<12}{fit(it['why'], 46)}"
@@ -1577,7 +1677,8 @@ class UI:
                         self.put(y, off, ch, cp(pid_) | curses.A_BOLD)
 
         if not entries:
-            self.put(3, 3, t("empty"), curses.A_DIM)
+            self.put(3, 3, t("tr_none") if self.mode == "trash" else t("empty"),
+                     cp(P_DIM))
 
         # 底部
         if self.inp:
@@ -1590,8 +1691,9 @@ class UI:
             self.put(h - 3, 0, t("search") + self.query + "▏", curses.A_BOLD)
         elif self.msg:
             self.put(h - 3, 0, self.msg, curses.A_BOLD)
-        k1, k2 = ((t("menu1"), t("menu2")) if self.mode == "sessions"
-                  else (t("menu1o"), t("menu2o")))
+        k1, k2 = ((t("menu1"), t("menu2")) if self.mode == "sessions" else
+                  (t("menu1t"), t("menu2t")) if self.mode == "trash" else
+                  (t("menu1o"), t("menu2o")))
         # 兩列選單以「整塊」置中：共用同一個左緣（取較寬那列計算），
         # 各自置中會讓兩列左緣參差不齊。
         pad = " " * max(0, (w - 1 - max(dwidth(k1), dwidth(k2))) // 2)
@@ -1656,6 +1758,26 @@ class UI:
         lines += ["", t("d_close")]
         self.detail = lines
 
+    def act_detail_trash(self):
+        """回收桶批次的內容：manifest 有什麼就顯示什麼，沒有也照樣能看檔案數。"""
+        b = self.current()
+        if not b:
+            return
+        lines = [t("c_batch") + "  " + b["name"], "",
+                 f"{fit(t('d_t_when'), LABEL_W)} {b['when'] or '-'}",
+                 f"{fit(t('d_t_dir'), LABEL_W)} {b['path']}",
+                 f"{fit(t('d_t_files'), LABEL_W)} {b['files']}　·　{b['size'] // 1024} KB",
+                 f"{fit(t('d_t_hist'), LABEL_W)} {b['history']}"]
+        if b["manifest"]:
+            lines += ["", t("d_t_sess")]
+            for x in b["sessions"][:12]:
+                lines.append(f"  {x['uuid'][:8]}  {fit(x.get('name') or '-', 34)} {x.get('cwd', '')}")
+            if len(b["sessions"]) > 12:
+                lines.append(t("d_more", n=len(b["sessions"]) - 12))
+        else:
+            lines += [""] + dwrap(t("d_t_nomani"), 76)
+        self.detail = lines + ["", t("d_close")]
+
     def act_detail_orphan(self):
         """殘留檢視的 `i`。三種列各有各的欄位，共用同一個覆蓋層。"""
         it = self.current()
@@ -1686,6 +1808,9 @@ class UI:
         self.detail = lines + ["", t("d_close")]
 
     def act_detail(self):
+        if self.mode == "trash":
+            self.act_detail_trash()
+            return
         if self.mode == "orphans":
             self.act_detail_orphan()
             return
@@ -1969,6 +2094,44 @@ class UI:
             self.msg = t("set_fail", e=e)
             return False
 
+    def act_restore(self):
+        """還原游標所在的回收桶批次。連按兩次 Enter 確認——它會寫回 ~/.claude。"""
+        b = self.current()
+        if self.mode != "trash" or not b:
+            return
+        if not trash_name_ok(b["name"]):          # 目錄名怪就不動手，理由見 trash_name_ok
+            self.msg = t("tr_bad", p=b["name"]); return
+        if self.pending_restore != ("r", b["name"]):
+            self.pending_restore = ("r", b["name"])
+            self.msg = t("tr_ask", p=b["name"], n=len(b["sessions"]))
+            return
+        self.pending_restore = None
+        try:
+            back, skip, hb = restore_batch(b["name"])
+        except Exception as e:
+            self.msg = t("tr_fail", e=e); return
+        self.msg = t("tr_ok", n=back, h=hb, s=skip)
+        self.refresh_data()
+
+    def act_trash_rm(self):
+        """永久刪掉一批回收桶內容。這個**沒有**後悔藥，所以訊息裡明講。"""
+        b = self.current()
+        if self.mode != "trash" or not b:
+            return
+        if not trash_name_ok(b["name"]):
+            self.msg = t("tr_bad", p=b["name"]); return
+        if self.pending_restore != ("d", b["name"]):
+            self.pending_restore = ("d", b["name"])
+            self.msg = t("tr_rmask", p=b["name"], n=b["files"])
+            return
+        self.pending_restore = None
+        try:
+            shutil.rmtree(b["path"])
+        except Exception as e:
+            self.msg = t("tr_fail", e=e); return
+        self.msg = t("tr_rmok", p=b["name"])
+        self.refresh_data()
+
     def act_view(self):
         """開 transcript 檢視器。純唯讀，不動任何檔案、不接續對話、不算額度。"""
         r = self.current() if self.mode == "sessions" else None
@@ -2124,6 +2287,8 @@ class UI:
                 self.pending_kill = None
             if c not in (ord("R"),):
                 self.pending_rm = None
+            if c not in (ord("d"), 10, 13, curses.KEY_ENTER):
+                self.pending_restore = None
             if c not in (ord("d"), ord("K"), ord("R")):
                 self.msg = ""
 
@@ -2203,7 +2368,7 @@ class UI:
             elif c == ord("/") and self.mode == "sessions":
                 self.searching, self.query = True, ""
             elif c in (10, 13, curses.KEY_ENTER):
-                self.act_open()
+                self.act_restore() if self.mode == "trash" else self.act_open()
             elif c == ord("i"):
                 self.act_detail()
             elif c == ord("v"):
@@ -2215,7 +2380,7 @@ class UI:
             elif c == ord("N"):
                 self.act_new(persist=False)
             elif c == ord("d"):
-                self.act_delete()
+                self.act_trash_rm() if self.mode == "trash" else self.act_delete()
             elif c == ord("K"):
                 self.act_kill()
             elif c == ord("R"):
@@ -2223,7 +2388,10 @@ class UI:
             elif c == ord("y"):
                 self.act_copy()
             elif c == ord("o"):
-                self.mode = "orphans" if self.mode == "sessions" else "sessions"
+                self.mode = "orphans" if self.mode != "orphans" else "sessions"
+                self.sel = self.top = 0
+            elif c == ord("t"):
+                self.mode = "trash" if self.mode != "trash" else "sessions"
                 self.sel = self.top = 0
             elif c == ord("r"):
                 self.refresh_data()
