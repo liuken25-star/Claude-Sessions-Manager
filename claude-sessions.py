@@ -198,6 +198,7 @@ STR = {
  "d_confirm": ("⚠ 將刪除：{names}（共 {p} 個路徑{h}）{a} —— 可從 ~/.claude/.trash 還原 —— 再按一次 d 確認",
                "⚠ Will delete: {names} ({p} paths{h}){a} — restorable from ~/.claude/.trash — press d again to confirm",
                "⚠ 削除対象：{names}（{p} パス{h}）{a} —— ~/.claude/.trash から復元可 —— もう一度 d で確定"),
+ "d_morep": ("   …還有 {n} 個路徑", "   …and {n} more paths", "   …他 {n} パス"),
  "d_more":   (" …等 {n} 個", " …and {n} total", " …他 計{n}件"),
  "d_hist":   (" + history {n} 行", " + {n} history lines", " + history {n} 行"),
  "d_alive":  ("，{n} 個執行中會略過", ", skipping {n} running", "、実行中 {n} 件はスキップ"),
@@ -1848,7 +1849,11 @@ class UI:
             f"{fit(t('d_lastp'), LABEL_W)} {(r['last'] or '')[:60] or '-'}",
             "",
             t("d_willdel", n=len(tgt)) + (t("d_hist", n=hh) if hh else ""),
-        ] + [f"   {x}" for x in tgt[:8]]
+        ] + [f"   {x}" for x in tgt[:10]]
+        # 截斷要看得見。side dirs 齊全再加上 job 時，plan 檔會落到第 12 位之後——
+        # 沒有這一行的話，使用者會以為清單就是全部。
+        if len(tgt) > 10:
+            lines.append(t("d_morep", n=len(tgt) - 10))
         j = r.get("job")
         if j:
             lines += ["", t("d_jobsec"),

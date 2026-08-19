@@ -1109,10 +1109,44 @@ def t_plan_files():
         m.delete_many([a, alive], [a, alive], dest2)
         if not (tmp / "abc.md").exists():
             return FAIL, "還有執行中的 session 共用該 slug，plan 卻被刪了"
+        # i 面板要看得到 plan 檔，而且截斷時要說「還有幾個」——
+        # side dirs 齊全時 plan 會落到第 12 位之後，靜靜截掉等於騙人。
+        rows = m.load()
+        if rows:
+            for name in ("abc.md", "abc.workshop.md"):
+                (tmp / name).write_text("x", encoding="utf-8")
+
+            class FakeScr:
+                def getmaxyx(self): return (40, 120)
+                def erase(self): pass
+                def refresh(self): pass
+
+            r = dict(rows[0], slug="abc")
+            ui = m.UI.__new__(m.UI)
+            ui.s = FakeScr(); ui.rows = [r]; ui.orph = []
+            ui.reset_state(); ui.grouped = False; ui.sel = 0
+            ui.act_detail()
+            body = "\n".join(ui.detail or [])
+            if "abc.workshop.md" not in body:
+                return FAIL, "i 面板沒有列出 plan 檔"
+
+            long = [tmp / f"p{i}" for i in range(14)]      # 硬塞 14 個路徑
+            orig_targets = m.delete_targets
+            m.delete_targets = lambda s_, o_=None: long
+            try:
+                ui.detail = None
+                ui.act_detail()
+                body = "\n".join(ui.detail or [])
+            finally:
+                m.delete_targets = orig_targets
+            if "p13" in body:
+                return FAIL, "面板沒有截斷，長清單會撐爆畫面"
+            if "4" not in body.split("p9")[-1]:
+                return FAIL, "截斷了卻沒有說「還有幾個」"
     finally:
         m.plan_dir = keep
         shutil.rmtree(tmp, ignore_errors=True)
-    return PASS, ".md 與 .workshop.md 都涵蓋；共用 slug 時不刪"
+    return PASS, ".md 與 .workshop.md 都涵蓋；共用 slug 時不刪；i 面板列得出來且截斷可見"
 
 
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
