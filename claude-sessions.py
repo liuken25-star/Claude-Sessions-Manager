@@ -106,7 +106,7 @@ STR = {
  # ── 選單 ──
  # P 放第一列而非跟 d/K/R 同列：第二列已經 85～89 欄寬，再加會把右側的鍵
  # 擠出 100 欄以外，窄終端機就看不到了。
- "menu1":   ("Enter 開啟   v 對話   E 匯出   i 詳情   n 新開   N 新開(不留)   Space 選取   a 全選",
+ "menu1":   ("Enter 開啟   v 檢視對話   E 匯出   i 詳情   n 新開   N 新開(不留)   Space 選取   a 全選",
              "Enter open  v view  E export  i info  n new  N new(no save)  Space select  a all",
              "Enter 開く  v 会話  E 書出  i 詳細  n 新規  N 新規(保存なし)  Space 選択  a 全選択"),
  "menu2":   ("Tab 分組    / 搜尋   d 刪除     K 停止   R 清 job   o 殘留   L 語言   T 主題   q 離開",

@@ -14,7 +14,7 @@
  ▾ /home/liuken/work/infra                       1 個 session     117 KB
        452b14ce  排查 CI 失敗                    vscode      117K    55     3時前
 
- Enter 開啟   n 新開   N 新開(不留)   i 詳情   Space 選取   a 全選
+ Enter 開啟   v 檢視對話   E 匯出   i 詳情   n 新開   N 新開(不留)   Space 選取   a 全選
  Tab 分組    / 搜尋   d 刪除     K 停止   R 清 job   o 殘留   L 語言   T 主題   q 離開
 ```
 
