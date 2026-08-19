@@ -879,7 +879,13 @@ def t_transcript_view():
         json.dumps({"type": "assistant", "timestamp": "2026-08-19T00:00:01Z",
                     "message": {"content": [{"type": "thinking", "thinking": ""},
                                             {"type": "text", "text": "回覆內容"},
-                                            {"type": "tool_use", "name": "Bash"},
+                                            {"type": "tool_use", "name": "Bash",
+                                             "input": {"command": "ls -la\n/tmp",
+                                                       "description": "列目錄"}},
+                                            {"type": "tool_use", "name": "NewTool",
+                                             "input": {"__unparsedToolInput": "x",
+                                                       "weird_key": "看得到我"}},
+                                            {"type": "tool_use", "name": "NoInput"},
                                             {"type": "brand-new-block"}]}}, ensure_ascii=False),
         json.dumps({"type": "user", "timestamp": "2026-08-19T00:00:02Z",
                     "message": {"content": [{"type": "tool_result", "content": "out"}]}},
@@ -896,12 +902,24 @@ def t_transcript_view():
         return FAIL, f"角色判定錯誤：{roles}（工具結果應標成 tool、isMeta 標成 meta）"
 
     kinds = [k for k, _ in ents[1][1]]
-    if kinds != ["fold", "text", "fold", "fold"]:
+    if kinds != ["fold", "text", "fold", "fold", "fold", "fold"]:
         return FAIL, f"區塊分類錯誤：{kinds}"
+
+    tool_line = ents[1][1][2][1]                  # tool_use 要帶出實際指令
+    if "ls -la" not in tool_line:
+        return FAIL, f"工具呼叫沒有顯示指令：{tool_line!r}"
+    if "\n" in tool_line:
+        return FAIL, "多行指令沒有壓成一行"
+    if "看得到我" not in ents[1][1][3][1]:
+        return FAIL, f"未知工具沒有退回第一個字串參數：{ents[1][1][3][1]!r}"
+    if "__unparsed" in ents[1][1][3][1]:
+        return FAIL, "把 __ 開頭的內部鍵也顯示出來了"
+    if "NoInput" not in ents[1][1][4][1]:
+        return FAIL, "沒有 input 的工具應該只顯示工具名"
     if "回覆內容" not in ents[1][1][1][1]:
         return FAIL, "assistant 的 text 區塊沒有被取出來"
-    if "?" not in ents[1][1][3][1]:
-        return FAIL, f"未知區塊沒有標成〔? …〕：{ents[1][1][3][1]}"
+    if "?" not in ents[1][1][5][1]:
+        return FAIL, f"未知區塊沒有標成〔? …〕：{ents[1][1][5][1]}"
 
     if m.transcript_entries(tmp / "does-not-exist.jsonl") != []:
         return FAIL, "檔案不存在時應回空清單而不是拋例外"

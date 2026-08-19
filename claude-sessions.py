@@ -1211,6 +1211,44 @@ def cli_orphans(items):
 # 其餘一律**摺疊成一行摘要**而不解析內容；認不得的區塊顯示成 `〔? 型別〕`。
 # 格式變了的後果是「顯示變醜」，不是崩潰，也不是靜靜漏掉東西。
 
+# 從 tool_use 的 input 取「最能代表這次呼叫」的那個參數。順序照實測的出現頻率排：
+# command 894 次、其餘是各工具的主參數。Write 的 content 很大，所以 file_path 要排在前面。
+TOOL_ARG_KEYS = ("command", "file_path", "path", "url", "query", "pattern",
+                 "to", "prompt", "description", "summary")
+
+
+def _one_line(txt, width=150):
+    """壓成一行：換行變 ⏎、連續空白收斂，再按顯示寬度截斷。"""
+    flat = " ⏎ ".join(x.strip() for x in str(txt).splitlines() if x.strip())
+    flat = re.sub(r"\s{2,}", " ", flat).strip()
+    return fit(flat, width).rstrip() if dwidth(flat) > width else flat
+
+
+def _tool_arg(inp):
+    """取一個可讀的參數。認不得的 input 就回空字串——那時只顯示工具名。"""
+    if not isinstance(inp, dict):
+        return _one_line(inp) if inp else ""
+    for k in TOOL_ARG_KEYS:
+        v = inp.get(k)
+        if isinstance(v, str) and v.strip():
+            return _one_line(v)
+    for k, v in inp.items():                      # 未知工具：退回第一個字串參數
+        if not k.startswith("__") and isinstance(v, str) and v.strip():
+            return _one_line(v)
+    return ""
+
+
+def _result_text(body):
+    """工具結果的可讀預覽。結果可能是字串，也可能是區塊陣列。"""
+    if isinstance(body, str):
+        return _one_line(body, 110)
+    if isinstance(body, list):
+        for b in body:
+            if isinstance(b, dict) and isinstance(b.get("text"), str) and b["text"].strip():
+                return _one_line(b["text"], 110)
+    return ""
+
+
 def _blocks(content):
     """把 message.content 攤成 [(種類, 文字)]。種類：text / fold（摺疊摘要）。"""
     if isinstance(content, str):
@@ -1231,11 +1269,14 @@ def _blocks(content):
             body = (b.get("thinking") or "").strip()
             out.append(("fold", t("v_think", n=len(body)) if body else t("v_think0")))
         elif kind == "tool_use":
-            out.append(("fold", t("v_tool", n=b.get("name") or "?")))
+            arg = _tool_arg(b.get("input"))
+            out.append(("fold", t("v_tool", n=b.get("name") or "?")
+                        + (f"  {arg}" if arg else "")))
         elif kind == "tool_result":
             body = b.get("content")
             n = len(body if isinstance(body, str) else json.dumps(body, ensure_ascii=False))
-            out.append(("fold", t("v_result", n=n)))
+            prev = _result_text(body)
+            out.append(("fold", t("v_result", n=n) + (f"  {prev}" if prev else "")))
         else:
             out.append(("fold", t("v_unknown", k=kind or "?")))
     return out
