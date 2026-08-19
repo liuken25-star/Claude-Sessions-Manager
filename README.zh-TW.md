@@ -18,6 +18,24 @@
  Tab 分組    / 搜尋   d 刪除     K 停止   R 清 job   o 殘留   L 語言   T 主題   q 離開
 ```
 
+## 功能
+
+| | |
+|---|---|
+| **跨 project 列出** | 一份清單看完全機所有 session；`--list` / `--json` 可腳本化，非 TTY 自動退回 |
+| **檢視對話** | `v` 全螢幕瀏覽該 session 的完整往來，含每次工具呼叫的實際指令。唯讀，不接續也不算額度 |
+| **匯出 markdown** | `E` 把整段對話寫成 `.md`，不覆蓋既有檔案 |
+| **開啟／接續** | `Enter` 在此終端機接續（未執行走 `claude -r`、背景中走 `claude attach`），離開後回到清單 |
+| **開新 session** | `n` 先問目錄（預設是游標指著的 project，`Tab` 循環已知目錄）；`N` 開新但**完全不留紀錄** |
+| **刪除** | `d` 清掉該 session 的**完整 on-disk 足跡**——transcript、`file-history/`、`todos/`、job、plan、`history.jsonl` 的對應行 |
+| **回收桶** | 刪除是搬進 `~/.claude/.trash/<時間戳>/` 而非 `unlink`，附 manifest，`--restore` 整批還原 |
+| **停止與清理** | `K` 停止（背景走 `claude stop`，保留對話）、`R` 清 job（`claude rm`） |
+| **殘留偵測** | `o` 找出 SSH 斷線留下的孤兒程序、以及對話已不存在的 job |
+| **分組與搜尋** | 依 project 分組（預設）、`/` 搜尋名稱／UUID／cwd（支援中日韓輸入）、批次多選 |
+| **保留期** | 顯示 `cleanupPeriodDays` 與每條的剩餘天數，`c` 直接改 |
+| **多語言與主題** | 繁中／English／日本語自動偵測，9 種配色主題，兩者都記住 |
+| **相容性測試** | `test-compat.py` 把「Claude Code 還是不是那樣」固化成 29 項可執行檢查 |
+
 ## 它補的是什麼
 
 Claude Code 官方工具有幾個缺口：

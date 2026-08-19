@@ -18,6 +18,24 @@ stop, clean up, delete. Pure Python standard library (`curses`), **no dependenci
  Tab group  / search  d delete   K stop   R clean job  o leftover  L lang  T theme  q quit
 ```
 
+## Features
+
+| | |
+|---|---|
+| **List across projects** | Every session on the machine in one list; `--list` / `--json` for scripting, with an automatic fallback when stdout is not a TTY |
+| **Browse a conversation** | `v` opens the full exchange full-screen, including the actual command behind each tool call. Read-only: it does not resume the session or spend quota |
+| **Export to markdown** | `E` writes the whole conversation to a `.md` file, never overwriting an existing one |
+| **Open / resume** | `Enter` resumes in this terminal (`claude -r` when idle, `claude attach` when it is running in the background) and returns to the list on exit |
+| **Start a session** | `n` asks for the directory first (defaulting to the project under the cursor, `Tab` cycles known ones); `N` starts one that records **nothing** |
+| **Delete** | `d` removes a session's **full on-disk footprint** — transcript, `file-history/`, `todos/`, its job, its plan, and its lines in `history.jsonl` |
+| **Trash** | Deleting moves to `~/.claude/.trash/<timestamp>/` instead of unlinking, with a manifest, and `--restore` brings a whole batch back |
+| **Stop and clean up** | `K` stops (background goes through `claude stop`, keeping the conversation); `R` removes a job with `claude rm` |
+| **Find leftovers** | `o` lists orphaned processes from dropped SSH connections and jobs whose conversation is gone |
+| **Group and search** | Grouped by project (the default), `/` searches names, UUIDs and cwd (CJK input works), and selections can be batched |
+| **Retention** | Shows `cleanupPeriodDays` and how many days each session has left; `c` changes it |
+| **Languages and themes** | English / 繁體中文 / 日本語 with auto-detection, nine colour themes, both remembered |
+| **Compatibility tests** | `test-compat.py` freezes "is Claude Code still shaped like this?" into 29 runnable checks |
+
 ## What it fills in
 
 Claude Code's own tooling leaves a few gaps:

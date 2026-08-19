@@ -936,6 +936,37 @@ def t_transcript_view():
     return PASS, f"四種角色、四種區塊、壞行與缺檔都處理正確（匯出 {len(md)} 字）"
 
 
+@check("README 宣稱的檢查數與實際相符", "文件寫的數字是錯的")
+def t_readme_counts():
+    """兩份 README 都寫著「靜態 N 項」，而那個 N 是手寫的。
+
+    這個數字我連錯三次——每加一項檢查就要記得改兩個檔、四個地方，而漏改**不會有人喊**。
+    現在讓它自己對：找不到那句話也算失敗，這樣重寫章節時會被迫回來看一眼。
+    """
+    import re as _re
+    src = (HERE / "test-compat.py").read_text(encoding="utf-8")
+    m = _re.search(r"for fn in \(([^)]*)\)", src, _re.S)
+    if not m:
+        return FAIL, "找不到靜態檢查的註冊清單——本檔結構改了"
+    actual = len([x for x in m.group(1).split(",") if x.strip()])
+
+    want = {"README.zh-TW.md": r"\*\*靜態 (\d+) 項\*\*",
+            "README.md": r"\*\*(\d+) static checks\*\*"}
+    bad = []
+    for name, pat in want.items():
+        f = HERE / name
+        if not f.exists():
+            continue                              # repo 之外的環境不強求
+        hit = _re.search(pat, f.read_text(encoding="utf-8"))
+        if not hit:
+            bad.append(f"{name} 找不到宣稱句")
+        elif int(hit.group(1)) != actual:
+            bad.append(f"{name} 寫 {hit.group(1)}，實際 {actual}")
+    if bad:
+        return FAIL, "、".join(bad)
+    return PASS, f"兩份 README 都寫 {actual} 項，與註冊清單一致"
+
+
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
 def t_load():
     m = load_tool()
@@ -1093,7 +1124,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_theme_contrast, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_new_dir_prompt, t_transcript_view, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_theme_contrast, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_new_dir_prompt, t_transcript_view, t_readme_counts, t_load):
         fn()
 
     if a.live:
