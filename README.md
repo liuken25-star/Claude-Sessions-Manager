@@ -20,7 +20,7 @@ stop, clean up, delete. Pure Python standard library (`curses`), **no dependenci
 
 ## Features
 
-| | |
+| Feature | What it does |
 |---|---|
 | **List across projects** | Every session on the machine in one list; `--list` / `--json` for scripting, with an automatic fallback when stdout is not a TTY |
 | **Browse a conversation** | `v` opens the full exchange full-screen, including the actual command behind each tool call. Read-only: it does not resume the session or spend quota |
@@ -88,7 +88,7 @@ for the status markers (WCAG luminance from the actual xterm-256 indices). Light
 the cursor row (`sel_fg`) — a near-white background with very dark text cannot produce a band
 that is both visible and readable.
 
-| Theme | |
+| Theme | What it looks like |
 |---|---|
 | `ncurses` | **default** — classic ncurses look (white on black + the basic 8 colours, fine on a 16-colour terminal) |
 | `default` | transparent (no colouring at all, uses your terminal's palette) |
