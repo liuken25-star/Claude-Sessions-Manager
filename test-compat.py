@@ -48,6 +48,45 @@ def check(name, why=""):
     return deco
 
 
+def drive_keys(m, rows, keys, setup=None):
+    """用腳本化的按鍵真的跑一次 UI.run()，回傳跑完的 ui。
+
+    直接呼叫 act_* 方法測不到按鍵繫結與模式切換——那正是使用者實際碰到的那一層。
+    """
+    class Scr:
+        def __init__(self): self.keys = list(keys)
+        def getmaxyx(self): return (16, 100)
+        def erase(self): pass
+        def refresh(self): pass
+        def keypad(self, *a): pass
+        def bkgd(self, *a): pass
+        def addstr(self, *a): pass
+        def clear(self): pass
+        def get_wch(self):
+            if not self.keys:
+                raise SystemExit
+            return self.keys.pop(0)
+
+    saved = (m.curses.curs_set, m.init_theme, m.cp)
+    m.curses.curs_set = lambda *a: None
+    m.init_theme = lambda: None
+    m.cp = lambda pid: 0
+    try:
+        ui = m.UI.__new__(m.UI)
+        ui.s = Scr(); ui.rows = rows; ui.orph = []; ui.trash = []
+        ui.reset_state(); ui.grouped = False
+        ui.sel = next((i for i, e in enumerate(ui.display()) if e[0] == "session"), 0)
+        if setup:
+            setup(ui)
+        try:
+            ui.run()
+        except SystemExit:
+            pass
+        return ui
+    finally:
+        m.curses.curs_set, m.init_theme, m.cp = saved
+
+
 def detail_text(ui):
     """把資訊面板的內容取成純文字。面板的列是 (文字, 路徑)，這裡只要文字。"""
     d = ui.detail or {}
@@ -1288,9 +1327,23 @@ def t_detail_cursor():
         ui.detail_scroll(-99)
         if ui.detail["top"] != 0 or ui.detail["sel"] != before:
             return FAIL, "PgUp 應該只捲畫面、不動游標"
+
+        # 從面板開檔案、看完關掉，要回到原來的面板而不是掉回 session 清單。
+        # 這段走真正的按鍵迴圈——手動呼叫 act_* 測不到繫結那一層。
+        u2 = drive_keys(m, rows, ["i", "j", "\n"])
+        if not u2.view:
+            return FAIL, "i → j → Enter 沒有開起檢視"
+        u3 = drive_keys(m, rows, ["i", "j", "\n", "q"])
+        if u3.view:
+            return FAIL, "檢視裡按 q 沒有關掉"
+        if not u3.detail:
+            return FAIL, "看完檔案按 q 之後掉回清單，沒有回到原來的資訊面板"
+        u4 = drive_keys(m, rows, ["v", "q"])       # 從清單直接看對話則不該冒出面板
+        if u4.detail:
+            return FAIL, "從清單按 v 看完，不該跑出資訊面板"
     finally:
         m.cp = orig_cp
-    return PASS, "游標只落在路徑列、移動必可見、兩端撞牆即停、PgUp 不動游標"
+    return PASS, "游標只落在路徑列、移動必可見、兩端撞牆即停、PgUp 不動游標、看完檔案回得到面板"
 
 
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")

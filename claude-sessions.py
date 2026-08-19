@@ -2357,8 +2357,14 @@ class UI:
                 elif c in (10, 13, curses.KEY_ENTER):
                     pa = d["rows"][d["sel"]][1] if 0 <= d["sel"] < len(d["rows"]) else None
                     if pa:
+                        # 記住從哪裡來：看完檔案 q 回來，應該回到這個面板而不是清單。
+                        # 開不起來（太大、路徑沒了）就原地留著，讓人換一個選。
                         self.detail = None
                         self.open_path(pa)
+                        if self.view:
+                            self.view["back"] = d
+                        else:
+                            self.detail = d
                 else:
                     self.detail = None            # 其他鍵仍然關掉，維持舊習慣
                 d and d.__setitem__("sel", max(0, min(d["sel"], len(d["rows"]) - 1)))
@@ -2367,6 +2373,7 @@ class UI:
             if self.view and not self.inp:
                 v, hh = self.view, self.s.getmaxyx()[0] - 2
                 if c in (ord("q"), 27):
+                    self.detail = v.get("back")   # 從 i 面板進來的就回面板
                     self.view = None
                 elif c in (ord("j"), curses.KEY_DOWN):
                     v["top"] += 1
