@@ -1216,6 +1216,74 @@ def t_dwrap():
     return PASS, f"{len(cases)} 種輸入不超寬不掉字；{n} 字 {dt:.2f}s"
 
 
+@check("i 面板的游標永遠看得見且會卡在兩端", "按上之後反白消失，要按同樣次數的下才回得來")
+def t_detail_cursor():
+    """面板的游標不能停在空白列，也不能撞牆之後還繼續往外算。
+
+    使用者回報的形狀是：「在頂端按上，反光就不見了；按兩下上就要按兩下下才回到第一行」。
+    兩個原因疊在一起——反白只畫在帶路徑的列（走到資訊列就看不見），
+    以及游標會停在空白分隔列（反白畫了也等於沒畫）。
+    """
+    m = load_tool()
+    rows = m.load()
+    if not rows:
+        return SKIP, "本機無 session"
+
+    class FakeScr:
+        def getmaxyx(self): return (14, 100)
+        def erase(self): pass
+        def refresh(self): pass
+
+    SEL = 1 << 20
+    orig_cp = m.cp
+    m.cp = lambda pid: SEL if pid == m.P_SEL else 0
+    try:
+        ui = m.UI.__new__(m.UI)
+        ui.s = FakeScr(); ui.rows = rows; ui.orph = []; ui.trash = []
+        ui.reset_state(); ui.grouped = False
+        ui.sel = next(i for i, e in enumerate(ui.display()) if e[0] == "session")
+        ui.act_detail()
+
+        def highlighted():
+            """回傳畫面上反白的那段文字；沒有就回 None。"""
+            hits = []
+            ui.put = lambda y, x, txt, a=0: hits.append((a & SEL, txt.strip()))
+            ui.draw_overlay(ui.detail)
+            return next((tx for a, tx in hits if a and tx), None)
+
+        for _ in range(40):                        # 一路往上，每一步都要看得到反白
+            if highlighted() is None:
+                return FAIL, f"sel={ui.detail['sel']} 這一列沒有可見的反白"
+            ui.detail_move(-1)
+        top = ui.detail["sel"]
+        if top < 0:
+            return FAIL, f"游標跑到負的：{top}"
+        if not ui.detail["rows"][top][0].strip():
+            return FAIL, "游標停在空白列上"
+
+        ui.detail_move(-1)                         # 已在頂端，再按上不能有變化
+        if ui.detail["sel"] != top:
+            return FAIL, f"頂端還能再往上：{top} → {ui.detail['sel']}"
+        ui.detail_move(1)                          # 按一次下就要立刻動一格
+        if ui.detail["sel"] == top:
+            return FAIL, "在頂端按上再按下，游標沒有立刻移動（撞牆時多算了）"
+
+        ui.detail_edge(True)                       # 底端同理
+        bot = ui.detail["sel"]
+        if not ui.detail["rows"][bot][0].strip():
+            return FAIL, "G 跳到了空白列"
+        for _ in range(5):
+            ui.detail_move(1)
+        if ui.detail["sel"] != bot:
+            return FAIL, f"底端還能再往下：{bot} → {ui.detail['sel']}"
+        ui.detail_move(-1)
+        if ui.detail["sel"] == bot:
+            return FAIL, "在底端按下再按上，游標沒有立刻移動"
+    finally:
+        m.cp = orig_cp
+    return PASS, "反白全程可見、跳過空白列、兩端撞牆即停"
+
+
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
 def t_load():
     m = load_tool()
@@ -1373,7 +1441,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_theme_contrast, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_new_dir_prompt, t_transcript_view, t_readme_counts, t_no_markdown, t_trash_view, t_plan_files, t_dwrap, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_theme_contrast, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_new_dir_prompt, t_transcript_view, t_readme_counts, t_no_markdown, t_trash_view, t_plan_files, t_dwrap, t_detail_cursor, t_load):
         fn()
 
     if a.live:

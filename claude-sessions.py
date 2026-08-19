@@ -1726,8 +1726,34 @@ class UI:
         本來就是可讀的文字，只給路徑卻不能開，等於逼人離開工具再 cat 一次。
         """
         rows = [(x, None) if isinstance(x, str) else x for x in rows]
-        self.detail = {"rows": rows, "top": 0,
-                       "sel": next((i for i, (_, pa) in enumerate(rows) if pa), 0)}
+        first = next((i for i, (_, pa) in enumerate(rows) if pa),
+                     next((i for i, (x, _) in enumerate(rows) if x.strip()), 0))
+        self.detail = {"rows": rows, "top": 0, "sel": first}
+
+    def detail_move(self, delta):
+        """在面板裡移動游標，**跳過空白分隔列**，撞到頂／底就停住。
+
+        空行上的反白等於看不見——使用者會以為游標消失了，按幾下上就得按幾下下
+        才回得來。所以空行不是游標停得住的地方。
+        """
+        d = self.detail
+        rows = d["rows"]
+        step = 1 if delta > 0 else -1
+        i = d["sel"]
+        for _ in range(abs(delta)):
+            j = i + step
+            while 0 <= j < len(rows) and not rows[j][0].strip():
+                j += step
+            if not (0 <= j < len(rows)):
+                break                             # 沒有下一個可停的列了
+            i = j
+        d["sel"] = i
+
+    def detail_edge(self, last):
+        """跳到第一個／最後一個非空白列。"""
+        d = self.detail
+        idx = range(len(d["rows"]) - 1, -1, -1) if last else range(len(d["rows"]))
+        d["sel"] = next((i for i in idx if d["rows"][i][0].strip()), 0)
 
     def detail_body(self):
         """面板內可視的列數。與 draw_overlay 用同一個算法，不各寫一次。"""
@@ -1753,8 +1779,10 @@ class UI:
         self.put(y0, x0, "─" * bw, cp(P_DIM))
         self.put(y0 + bh - 1, x0, "─" * bw, cp(P_DIM))
         for i, (txt, pa) in enumerate(rows[d["top"]:d["top"] + body]):
-            attr = (cp(P_SEL) | curses.A_BOLD if d["top"] + i == d["sel"] and pa
-                    else cp(P_BASE))
+            # 游標所在列一律反白，**不管那列有沒有路徑**。原本只在帶路徑的列畫，
+            # 於是游標走到資訊列時就「消失」——看起來像卡住，其實只是看不見，
+            # 按幾下上就得按幾下下才回得來。
+            attr = cp(P_SEL) | curses.A_BOLD if d["top"] + i == d["sel"] else cp(P_BASE)
             self.put(y0 + 1 + i, x0 + 2, fit(txt, bw - 4), attr)
         if len(rows) > body:                      # 有捲動就標出位置
             self.put(y0 + bh - 1, x0 + 2,
@@ -2314,17 +2342,17 @@ class UI:
                 if c in (ord("q"), 27):
                     self.detail = None
                 elif c in (ord("j"), curses.KEY_DOWN):
-                    d["sel"] += 1
+                    self.detail_move(1)
                 elif c in (ord("k"), curses.KEY_UP):
-                    d["sel"] -= 1
+                    self.detail_move(-1)
                 elif c == curses.KEY_NPAGE:
-                    d["sel"] += body
+                    self.detail_move(body)
                 elif c == curses.KEY_PPAGE:
-                    d["sel"] -= body
+                    self.detail_move(-body)
                 elif c == ord("g"):
-                    d["sel"] = 0
+                    self.detail_edge(False)
                 elif c == ord("G"):
-                    d["sel"] = len(d["rows"]) - 1
+                    self.detail_edge(True)
                 elif c in (10, 13, curses.KEY_ENTER):
                     pa = d["rows"][d["sel"]][1] if 0 <= d["sel"] < len(d["rows"]) else None
                     if pa:
