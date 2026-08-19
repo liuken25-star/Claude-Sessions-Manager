@@ -1059,6 +1059,38 @@ def t_trash_view():
     return PASS, "列出兩批、i 看得到內容、Enter×2 還原、d×2 永久刪除"
 
 
+@check("plan 檔的兩種副檔名都涵蓋", "刪除會留下 .workshop.md 孤兒")
+def t_plan_files():
+    """一個 slug 對應兩個檔：`<slug>.md` 與 `<slug>.workshop.md`。
+
+    這是查 binary 才發現的（產生函式 `KOr(e){return[`${e}.md`,`${e}.workshop.md`]}`），
+    先前只刪前者。順便驗「slug 被別的 session 共用時一個都不刪」——
+    fork / branch 會複製 slug，誤刪會拿掉別人還在用的計畫。
+    """
+    m = load_tool()
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    keep = m.plan_dir
+    try:
+        m.plan_dir = lambda cwd: tmp
+        for name in ("abc.md", "abc.workshop.md", "other.md"):
+            (tmp / name).write_text("x", encoding="utf-8")
+        me = {"uuid": "u1", "slug": "abc", "cwd": "/x"}
+        got = {f.name for f in m.plan_files(me, [me])}
+        if got != {"abc.md", "abc.workshop.md"}:
+            return FAIL, f"該刪的檔案不齊：{sorted(got)}"
+
+        shared = [me, {"uuid": "u2", "slug": "abc", "cwd": "/y"}]
+        if m.plan_files(me, shared):
+            return FAIL, "slug 被別的 session 共用時仍然要刪"
+
+        if m.plan_files({"uuid": "u3", "slug": None, "cwd": "/x"}, []):
+            return FAIL, "沒有 slug 卻回傳了檔案"
+    finally:
+        m.plan_dir = keep
+        shutil.rmtree(tmp, ignore_errors=True)
+    return PASS, ".md 與 .workshop.md 都涵蓋；共用 slug 時不刪"
+
+
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
 def t_load():
     m = load_tool()
@@ -1216,7 +1248,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_theme_contrast, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_new_dir_prompt, t_transcript_view, t_readme_counts, t_no_markdown, t_trash_view, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_theme_contrast, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_new_dir_prompt, t_transcript_view, t_readme_counts, t_no_markdown, t_trash_view, t_plan_files, t_load):
         fn()
 
     if a.live:

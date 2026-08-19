@@ -34,7 +34,7 @@
 | **分組與搜尋** | 依 project 分組（預設）、`/` 搜尋名稱／UUID／cwd（支援中日韓輸入）、批次多選 |
 | **保留期** | 顯示 `cleanupPeriodDays` 與每條的剩餘天數，`c` 直接改 |
 | **多語言與主題** | 繁中／English／日本語自動偵測，9 種配色主題，兩者都記住 |
-| **相容性測試** | `test-compat.py` 把「Claude Code 還是不是那樣」固化成 31 項可執行檢查 |
+| **相容性測試** | `test-compat.py` 把「Claude Code 還是不是那樣」固化成 32 項可執行檢查 |
 
 ## 它補的是什麼
 
@@ -177,7 +177,7 @@ transcript 裡的 `entrypoint`，也就是這條對話是**從哪裡開的**：
 ~/.claude/tasks/<uuid>/            ~/.claude/todos/<uuid>*
 ~/.claude/debug/ security/ telemetry/ 的對應檔
 ~/.claude/jobs/<id>/               （比對 state.json 的 sessionId，非猜目錄名）
-~/.claude/plans/<slug>.md          （僅在沒有其他 session 共用該 slug 時）
+~/.claude/plans/<slug>.md + <slug>.workshop.md   （僅在沒有其他 session 共用該 slug 時）
 ~/.claude/history.jsonl            該 sessionId 的行（備份帶時間戳，見下）
 ```
 
@@ -268,10 +268,10 @@ Claude Code 2.1.234
   ✓ claude stop 結束程序但保留 job                    job 保留、pid 消失，與假設一致
   ✓ claude rm 刪 job 但保留對話                       job 已刪、對話完好
 
-Claude Code 2.1.234　通過 35　失敗 0　略過 0
+Claude Code 2.1.234　通過 36　失敗 0　略過 0
 ```
 
-- **靜態 31 項**：唯讀 ＋ help 文字比對，不花額度、不寫任何檔
+- **靜態 32 項**：唯讀 ＋ help 文字比對，不花額度、不寫任何檔
 - **動態 4 項**（`--live`）：派一個拋棄式背景任務驗證 job 生命週期，結束後自動清除
 - 每項失敗都附「**影響什麼功能**」，直接指出要修哪裡
 - 五道防回歸斷言：**全檔未定義名稱掃描**（ast，不需 pyflakes）、

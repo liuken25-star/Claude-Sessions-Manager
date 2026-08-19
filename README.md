@@ -34,7 +34,7 @@ stop, clean up, delete. Pure Python standard library (`curses`), **no dependenci
 | **Group and search** | Grouped by project (the default), `/` searches names, UUIDs and cwd (CJK input works), and selections can be batched |
 | **Retention** | Shows `cleanupPeriodDays` and how many days each session has left; `c` changes it |
 | **Languages and themes** | English / 繁體中文 / 日本語 with auto-detection, nine colour themes, both remembered |
-| **Compatibility tests** | `test-compat.py` freezes "is Claude Code still shaped like this?" into 31 runnable checks |
+| **Compatibility tests** | `test-compat.py` freezes "is Claude Code still shaped like this?" into 32 runnable checks |
 
 ## What it fills in
 
@@ -178,7 +178,7 @@ after the sessionId (missing ones are skipped silently):
 ~/.claude/tasks/<uuid>/            ~/.claude/todos/<uuid>*
 ~/.claude/debug/ security/ telemetry/   matching files
 ~/.claude/jobs/<id>/               (matched against state.json's sessionId, never guessed from the directory name)
-~/.claude/plans/<slug>.md          (only when no other session shares that slug)
+~/.claude/plans/<slug>.md + <slug>.workshop.md   (only when no other session shares that slug)
 ~/.claude/history.jsonl            lines for that sessionId (backed up with a timestamp, see below)
 ```
 
@@ -279,10 +279,10 @@ Live checks (dispatches a throwaway background task, cleaned up afterwards)
   ✓ claude stop ends the process, keeps the job    job kept, pid gone
   ✓ claude rm removes the job, keeps the conversation   job gone, conversation intact
 
-Claude Code 2.1.234   35 passed   0 failed   0 skipped
+Claude Code 2.1.234   36 passed   0 failed   0 skipped
 ```
 
-- **31 static checks**: read-only plus help-text comparison; no quota spent, nothing written
+- **32 static checks**: read-only plus help-text comparison; no quota spent, nothing written
 - **4 live checks** (`--live`): dispatch a throwaway background task to verify the job
   lifecycle, cleaned up when done
 - Every failure states **which feature it breaks**, pointing straight at what to fix

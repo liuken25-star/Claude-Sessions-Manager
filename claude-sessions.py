@@ -936,8 +936,11 @@ def plan_files(s, others):
         return []
     if any(o["uuid"] != s["uuid"] and o.get("slug") == slug for o in others or []):
         return []                                  # 被別的 session 共用 → 保留
-    f = plan_dir(s["cwd"]) / f"{slug}.md"
-    return [f] if f.exists() else []
+    # 一個 slug 對應**兩個**檔案。binary 裡的產生函式是：
+    #     function KOr(e){ return [`${e}.md`, `${e}.workshop.md`] }
+    # 先前只刪 `.md`，`.workshop.md` 會留成孤兒。
+    d = plan_dir(s["cwd"])
+    return [f for f in (d / f"{slug}.md", d / f"{slug}.workshop.md") if f.exists()]
 
 
 # ───────────────────────── 刪除 ─────────────────────────
