@@ -377,19 +377,19 @@ THEMES = {
     # ncurses 的經典外觀：白字黑底 + 基本 8 色。只用索引 0–7，8 色終端機也能跑。
     "ncurses":         {"head": 6, "bg": 0,   "fg": 7,   "bar_fg": 0,  "bar_bg": 7,
                         "sel_bg": 4, "dim": 8, "run": 2,  "bgm": 6,  "job": 3},
-    "solarized-dark":  {"head": 33, "bg": 234, "fg": 250, "bar_fg": 234, "bar_bg": 33,  "sel_bg": 236,
+    "solarized-dark":  {"head": 33, "bg": 234, "fg": 250, "bar_fg": 234, "bar_bg": 33,  "sel_bg": 239,
                         "dim": 245, "run": 100, "bgm": 33,  "job": 136},
-    "solarized-light": {"head": 25, "bg": 230, "fg": 23,  "bar_fg": 230, "bar_bg": 33,  "sel_bg": 254,
+    "solarized-light": {"head": 25, "bg": 230, "fg": 23,  "bar_fg": 230, "bar_bg": 33,  "sel_bg": 25, "sel_fg": 230,
                         "dim": 30, "run": 100, "bgm": 33,  "job": 136},
-    "gruvbox":         {"head": 172, "bg": 235, "fg": 223, "bar_fg": 235, "bar_bg": 172, "sel_bg": 237,
+    "gruvbox":         {"head": 172, "bg": 235, "fg": 223, "bar_fg": 235, "bar_bg": 172, "sel_bg": 241,
                         "dim": 245, "run": 106, "bgm": 72,  "job": 172},
-    "nord":            {"head": 110, "bg": 236, "fg": 253, "bar_fg": 236, "bar_bg": 110, "sel_bg": 238,
+    "nord":            {"head": 110, "bg": 236, "fg": 253, "bar_fg": 236, "bar_bg": 110, "sel_bg": 60,
                         "dim": 145, "run": 108, "bgm": 110, "job": 222},
-    "dracula":         {"head": 141, "bg": 235, "fg": 231, "bar_fg": 236, "bar_bg": 141, "sel_bg": 237,
+    "dracula":         {"head": 141, "bg": 235, "fg": 231, "bar_fg": 236, "bar_bg": 141, "sel_bg": 61,
                         "dim": 105,  "run": 84,  "bgm": 141, "job": 228},
-    "one-dark":        {"head": 75, "bg": 236, "fg": 152, "bar_fg": 236, "bar_bg": 75,  "sel_bg": 237,
+    "one-dark":        {"head": 75, "bg": 236, "fg": 152, "bar_fg": 236, "bar_bg": 75,  "sel_bg": 59,
                         "dim": 145, "run": 114, "bgm": 75,  "job": 180},
-    "monokai":         {"head": 148, "bg": 235, "fg": 231, "bar_fg": 235, "bar_bg": 197, "sel_bg": 237,
+    "monokai":         {"head": 148, "bg": 235, "fg": 231, "bar_fg": 235, "bar_bg": 197, "sel_bg": 241,
                         "dim": 245,  "run": 148, "bgm": 197, "job": 186},
 }
 THEME_NAMES = tuple(THEMES)
@@ -397,6 +397,17 @@ THEME = "ncurses"                # 預設主題（ncurses 經典外觀：白字�
 
 P_BAR, P_SEL, P_DIM, P_RUN, P_BGM, P_JOB, P_BASE, P_HEAD = 1, 2, 3, 4, 5, 6, 7, 8
 _COLOR_OK = False
+
+
+def theme_of(name):
+    """取主題並補齊選填欄位。**唯一**一處決定「沒指定 sel_fg 時用什麼」——
+    init_theme() 與對比檢查都從這裡拿，不要各自寫一次預設值。"""
+    th = THEMES.get(name)
+    if th is None:
+        return None
+    th = dict(th)
+    th.setdefault("sel_fg", th["fg"])        # 游標列前景；淺色主題會另外指定成反白
+    return th
 
 
 def init_theme():
@@ -408,7 +419,7 @@ def init_theme():
         curses.use_default_colors()
     except curses.error:
         return
-    th = THEMES.get(THEME)
+    th = theme_of(THEME)
     need = max(v for v in th.values() if isinstance(v, int)) if th else 0
     if not th or curses.COLORS <= need:      # 只在色數真的不夠時才退回
         for pid in (P_BAR, P_SEL, P_DIM, P_RUN, P_BGM, P_JOB, P_BASE, P_HEAD):
@@ -417,7 +428,7 @@ def init_theme():
         return
     bg = th["bg"]                            # 主題自己的背景，不再沿用終端機的
     pairs = {P_BASE: (th["fg"], bg), P_BAR: (th["bar_fg"], th["bar_bg"]),
-             P_SEL: (th["fg"], th["sel_bg"]), P_DIM: (th["dim"], bg),
+             P_SEL: (th["sel_fg"], th["sel_bg"]), P_DIM: (th["dim"], bg),
              P_RUN: (th["run"], bg), P_BGM: (th["bgm"], bg), P_JOB: (th["job"], bg),
              P_HEAD: (th["head"], bg)}        # 表頭專用色：在該主題背景上一定夠亮
     try:

@@ -405,19 +405,26 @@ def t_theme_contrast():
     而且旁邊就有同義的文字欄位。
     """
     m = load_tool()
-    text_pairs = [("fg", "bg", 4.0), ("dim", "bg", 4.0), ("head", "bg", 4.0),
-                  ("fg", "sel_bg", 4.0),
-                  ("bar_fg", "bar_bg", 3.0)]     # 上下列是粗體大字，WCAG 大字門檻 3.0
-    mark_pairs = [(k, b, 2.5) for k in ("run", "bgm", "job") for b in ("bg", "sel_bg")]
+    # ("前景鍵", "背景鍵", 門檻)。游標列的前景可能是 sel_fg（淺色主題必須反白），
+    # 沒指定就沿用 fg——這裡照 cp() 的實際邏輯取值，不能各寫一次。
+    pairs = [("fg", "bg", 4.0), ("dim", "bg", 4.0), ("head", "bg", 4.0),
+             ("sel_fg", "sel_bg", 4.0),
+             ("bar_fg", "bar_bg", 3.0),           # 上下列是粗體大字，WCAG 大字門檻 3.0
+             ("sel_bg", "bg", 2.0),               # 反光條要看得出來是一條
+             ("run", "bg", 2.5), ("bgm", "bg", 2.5), ("job", "bg", 2.5)]
+    # 狀態記號**不會**畫在游標列上（draw() 是 `if not attr` 才重新上色），
+    # 所以沒有 run/sel_bg 這種配對——驗了反而是驗一個不存在的情境。
 
     bad, checked = [], 0
-    for name, th in m.THEMES.items():
+    for name in m.THEMES:
+        th = m.theme_of(name)                     # 經過正規化，選填欄位已補齊
         if th is None:                            # default 不上色，沒有可算的顏色
             continue
-        for a, b, floor in text_pairs + mark_pairs:
-            if a not in th or b not in th:
+        for a, b, floor in pairs:
+            fga, bgb = th.get(a), th.get(b)
+            if fga is None or bgb is None:
                 bad.append(f"{name}: 缺少 {a} 或 {b}"); continue
-            r = _contrast(th[a], th[b])
+            r = _contrast(fga, bgb)
             checked += 1
             if r < floor:
                 bad.append(f"{name} {a}/{b}={r:.2f}<{floor}")
@@ -425,7 +432,7 @@ def t_theme_contrast():
         return FAIL, "一個主題都沒驗到——THEMES 的結構可能改了"
     if bad:
         return FAIL, "、".join(bad[:4]) + (f"…共 {len(bad)} 項" if len(bad) > 4 else "")
-    return PASS, f"{len(m.THEMES) - 1} 個主題 × {len(text_pairs + mark_pairs)} 組配對全部達標"
+    return PASS, f"{len(m.THEMES) - 1} 個主題 × {len(pairs)} 組配對全部達標"
 
 
 @check("--list 三語欄位對齊（顯示寬度）", "表格右邊界參差，日文最明顯")

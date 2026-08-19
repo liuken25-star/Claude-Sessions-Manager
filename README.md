@@ -64,9 +64,11 @@ Nine built-in palettes, **`ncurses` by default** (the classic white-on-black loo
 `default` if you want no colouring at all so your terminal's own palette shows through.
 
 Every theme carries its own background. Foreground-only themes break the moment a light
-theme's dark text lands on a dark terminal. All **eleven** foreground/background pairs are enforced by a test: **4.0:1** or better for
-body text, 2.5:1 for the status markers (WCAG luminance computed from the actual xterm-256
-indices).
+theme's dark text lands on a dark terminal. All **nine** foreground/background pairs are enforced by a test: **4.0:1** or better for body
+text, 2.0:1 between the cursor row and the background so the band reads as a band, and 2.5:1
+for the status markers (WCAG luminance from the actual xterm-256 indices). Light themes invert
+the cursor row (`sel_fg`) — a near-white background with very dark text cannot produce a band
+that is both visible and readable.
 
 | Theme | |
 |---|---|
