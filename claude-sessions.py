@@ -106,9 +106,9 @@ STR = {
  # ── 選單 ──
  # P 放第一列而非跟 d/K/R 同列：第二列已經 85～89 欄寬，再加會把右側的鍵
  # 擠出 100 欄以外，窄終端機就看不到了。
- "menu1":   ("Enter 開啟   n 新開   N 新開(不留)   i 詳情   Space 選取   a 全選",
-             "Enter open   n new   N new(no save)   i info   Space select   a all",
-             "Enter 開く   n 新規   N 新規(保存なし)   i 詳細   Space 選択   a 全選択"),
+ "menu1":   ("Enter 開啟   v 對話   E 匯出   i 詳情   n 新開   N 新開(不留)   Space 選取   a 全選",
+             "Enter open  v view  E export  i info  n new  N new(no save)  Space select  a all",
+             "Enter 開く  v 会話  E 書出  i 詳細  n 新規  N 新規(保存なし)  Space 選択  a 全選択"),
  "menu2":   ("Tab 分組    / 搜尋   d 刪除     K 停止   R 清 job   o 殘留   L 語言   T 主題   q 離開",
              "Tab group  / search  d delete   K stop   R clean job  o leftover  L lang  T theme  q quit",
              "Tab グループ / 検索   d 削除     K 停止   R job 整理  o 残留   L 言語   T テーマ  q 終了"),
@@ -121,7 +121,32 @@ STR = {
  "empty":   ("（沒有符合的項目）", "(nothing matches)", "（該当なし）"),
  "notitle": ("(無標題)", "(untitled)", "(無題)"),
  "search":  ("搜尋: ", "Search: ", "検索: "),
+ "v_user":   ("你", "You", "あなた"),
+ "v_assistant":("Claude", "Claude", "Claude"),
+ "v_meta":   ("（系統注入）", "(injected)", "（システム注入）"),
+ "v_toolrole":("（工具結果）", "(tool result)", "（ツール結果）"),
+ "v_think0": ("〔思考（內容未存檔）〕", "[thinking, not persisted]", "〔思考（未保存）〕"),
+ "v_think":  ("〔思考 {n} 字〕", "[thinking, {n} chars]", "〔思考 {n} 文字〕"),
+ "v_tool":   ("〔工具 {n}〕", "[tool: {n}]", "〔ツール {n}〕"),
+ "v_result": ("〔工具結果 {n} 字〕", "[tool result, {n} chars]", "〔ツール結果 {n} 文字〕"),
+ "v_unknown":("〔? {k} 區塊〕", "[? {k} block]", "〔? {k} ブロック〕"),
+ "v_title":  ("{n}  —  {c} 則  ·  j/k 捲動  g/G 頭尾  e 匯出  q 返回",
+               "{n}  —  {c} messages  ·  j/k scroll  g/G ends  e export  q back",
+               "{n}  —  {c} 件  ·  j/k スクロール  g/G 先頭末尾  e 書き出し  q 戻る"),
+ "v_empty":  ("（這條 transcript 沒有可顯示的對話）", "(no displayable messages)",
+               "（表示できるメッセージがありません）"),
+ "v_nosess": ("請把游標移到一條 session 上", "Put the cursor on a session",
+               "session 行にカーソルを合わせてください"),
+ "ex_in":    ("匯出到: ", "Export to: ", "書き出し先: "),
+ "ex_from":  ("transcript", "transcript", "transcript"),
+ "ex_ok":    ("已匯出 {n} 則到 {p}", "Exported {n} messages to {p}",
+               "{n} 件を {p} に書き出しました"),
+ "ex_fail":  ("匯出失敗：{e}", "Export failed: {e}", "書き出し失敗：{e}"),
+ "ex_exists":("⛔ 檔案已存在，換個名字：{p}", "⛔ File exists, pick another name: {p}",
+               "⛔ ファイルが既に存在します：{p}"),
  "nd_in":    ("新 session 的目錄: ", "New session in: ", "新しい session のディレクトリ: "),
+ "in_keys":  ("   Enter 確定   Esc 取消", "   Enter confirm   Esc cancel",
+               "   Enter 確定   Esc 取消"),
  "nd_keys":  ("   Tab 換候選   Enter 開始   Esc 取消",
                "   Tab next   Enter start   Esc cancel",
                "   Tab 候補   Enter 開始   Esc 取消"),
@@ -1180,6 +1205,98 @@ def cli_orphans(items):
             print(f"      {p['cmd'][:96]}")
 
 
+# ─────────────────── transcript 檢視與匯出 ───────────────────
+# ⚠ 這一段是全工具**唯一**碰 `message` 內部結構的地方。官方明說那個格式
+# 「changes between versions」，所以策略是：只認最穩的兩種（純字串、text 區塊），
+# 其餘一律**摺疊成一行摘要**而不解析內容；認不得的區塊顯示成 `〔? 型別〕`。
+# 格式變了的後果是「顯示變醜」，不是崩潰，也不是靜靜漏掉東西。
+
+def _blocks(content):
+    """把 message.content 攤成 [(種類, 文字)]。種類：text / fold（摺疊摘要）。"""
+    if isinstance(content, str):
+        return [("text", content)]
+    if not isinstance(content, list):
+        return [("fold", t("v_unknown", k=type(content).__name__))]
+    out = []
+    for b in content:
+        if not isinstance(b, dict):
+            out.append(("fold", t("v_unknown", k=type(b).__name__)))
+            continue
+        kind = b.get("type")
+        if kind == "text":
+            out.append(("text", b.get("text") or ""))
+        elif kind == "thinking":
+            # 實測本機 754 個 thinking 區塊全部是空字串——內容不落地，只留 signature。
+            # 所以不顯示字數（永遠是 0），直接講清楚它沒被存下來。
+            body = (b.get("thinking") or "").strip()
+            out.append(("fold", t("v_think", n=len(body)) if body else t("v_think0")))
+        elif kind == "tool_use":
+            out.append(("fold", t("v_tool", n=b.get("name") or "?")))
+        elif kind == "tool_result":
+            body = b.get("content")
+            n = len(body if isinstance(body, str) else json.dumps(body, ensure_ascii=False))
+            out.append(("fold", t("v_result", n=n)))
+        else:
+            out.append(("fold", t("v_unknown", k=kind or "?")))
+    return out
+
+
+def transcript_entries(path):
+    """讀 transcript，回傳 [(角色, [(種類, 文字)], 時間戳)]。
+
+    只取 user／assistant；壞行跳過。`isMeta` 是系統注入的訊息（不是你打的），
+    標成 meta 讓檢視器能區分——把它混進使用者發言會讓歷史看起來很怪。
+    """
+    out = []
+    try:
+        raw = pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return out
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue                              # 壞行不中斷
+        ty = o.get("type")
+        if ty not in ("user", "assistant"):
+            continue
+        content = o.get("message", {}).get("content")
+        role = "meta" if o.get("isMeta") else ty
+        # 工具結果是以 user 身分回填的。照原樣顯示會變成「你說了一堆工具輸出」，
+        # 那會讓整份歷史難讀——另外標一種角色。
+        if role == "user" and isinstance(content, list) and content and all(
+                isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
+            role = "tool"
+        out.append((role, _blocks(content), o.get("timestamp") or ""))
+    return out
+
+
+ROLE_KEY = {"user": "v_user", "assistant": "v_assistant",
+            "meta": "v_meta", "tool": "v_toolrole"}
+
+
+def export_markdown(row, entries):
+    """把 entries 轉成 markdown。摺疊的區塊寫成引用行，不會假裝自己有內容。"""
+    head = [f"# {display_name(row)}", "",
+            f"- session: `{row['uuid']}`",
+            f"- cwd: `{row['cwd'] or '-'}`",
+            f"- {t('c_src')}: {src_label(row)}",
+            f"- {t('d_last')}: {time.strftime('%Y-%m-%d %H:%M', time.localtime(row['mtime']))}",
+            f"- {t('ex_from')}: `{row['path']}`", "", "---", ""]
+    body = []
+    for role, blks, ts in entries:
+        stamp = ts[:19].replace("T", " ")
+        body.append(f"## {t(ROLE_KEY.get(role, 'v_meta'))}" + (f"  <sub>{stamp}</sub>" if stamp else ""))
+        body.append("")
+        for kind, txt in blks:
+            body.append(txt if kind == "text" else f"> {txt}")
+            body.append("")
+    return "\n".join(head + body)
+
+
 # ───────────────────────── TUI ─────────────────────────
 class UI:
     def __init__(self, stdscr):
@@ -1196,12 +1313,10 @@ class UI:
         self.top = 0
         self.query = ""
         self.searching = False
-        self.editing_days = False       # 正在輸入新的 cleanupPeriodDays
-        self.daybuf = ""
-        self.newdir = None              # 正在輸入新 session 的目錄（None = 沒在輸入）
-        self.newdir_persist = True      # 這次輸入是 n 還是 N
-        self.newdir_cands = []          # Tab 循環的候選清單
-        self.newdir_i = 0
+        # 行內輸入只有一套：天數、新 session 的目錄、匯出路徑共用它。
+        # 各寫一份的話 Esc／Ctrl+U／中日文輸入的行為遲早會不一致。
+        self.inp = None                 # {"label","buf","cands","i","accept","digits"}
+        self.view = None                # transcript 檢視器（None = 沒開）
         self.msg = ""
         self.pending_delete = None      # 需連按兩次 d
         self.pending_kill = None        # busy session 需連按兩次 K
@@ -1315,6 +1430,19 @@ class UI:
         self.put(y, 0, " " * pad + text, attr)
 
     def draw(self):
+        if self.view:
+            self.s.erase()
+            self.draw_view()
+            if self.inp:
+                h, _ = self.s.getmaxyx()
+                head = self.inp["label"] + self.inp["buf"] + "▏"
+                self.put(h - 2, 0, head, curses.A_BOLD)
+                self.put(h - 2, dwidth(head),
+                         t("nd_keys") if len(self.inp["cands"]) > 1 else t("in_keys"),
+                         cp(P_DIM))
+            self.s.refresh()
+            return
+
         self.s.erase()
         h, w = self.s.getmaxyx()
         entries = self.display()
@@ -1411,13 +1539,12 @@ class UI:
             self.put(3, 3, t("empty"), curses.A_DIM)
 
         # 底部
-        if self.newdir is not None:
-            head = t("nd_in") + self.newdir + "▏"
+        if self.inp:
+            head = self.inp["label"] + self.inp["buf"] + "▏"
             self.put(h - 3, 0, head, curses.A_BOLD)
             # 不疊 A_DIM：dim 色上再壓暗會讀不到，跟表頭當初踩的是同一個坑
-            self.put(h - 3, dwidth(head), t("nd_keys"), cp(P_DIM))
-        elif self.editing_days:
-            self.put(h - 3, 0, t("days_in") + self.daybuf + "▏", curses.A_BOLD)
+            hint = t("nd_keys") if len(self.inp["cands"]) > 1 else t("in_keys")
+            self.put(h - 3, dwidth(head), hint, cp(P_DIM))
         elif self.searching:
             self.put(h - 3, 0, t("search") + self.query + "▏", curses.A_BOLD)
         elif self.msg:
@@ -1732,6 +1859,13 @@ class UI:
         self.msg = t("o_back", w=what)
         self.refresh_data()
 
+    def open_input(self, label, buf, accept, cands=None, digits=False):
+        """開一列行內輸入。`accept(buf)` 回 True 表示收工關閉，False 表示留著讓人改。"""
+        cands = [c for c in (cands or []) if c]
+        self.inp = {"label": label, "buf": buf, "cands": cands or [buf],
+                    "i": 0, "accept": accept, "digits": digits}
+        self.msg = ""
+
     def default_dir(self):
         """新 session 的預設目錄 = 游標指著的那個 project。
 
@@ -1764,30 +1898,97 @@ class UI:
 
         直接 Enter 就是舊行為（在選中那條的 cwd 開），所以常用情境只多一個 Enter。
         """
-        self.newdir = self.default_dir()
-        self.newdir_persist = persist
-        self.newdir_cands = self.dir_candidates(self.newdir)
-        self.newdir_i = 0
-        self.msg = ""
+        d = self.default_dir()
+        self.open_input(t("nd_in"), d,
+                        lambda buf: self.start_new(buf, persist),
+                        cands=self.dir_candidates(d))
 
-    def start_new(self):
+    def start_new(self, raw, persist):
         """把輸入列的目錄開成 session。
 
         persist=False 時設 CLAUDE_CODE_SKIP_PROMPT_HISTORY=1 —— 對話照跑但完全不落地。
         （`--no-session-persistence` 只能配 `--print`，互動模式必須走環境變數。）
         """
-        raw = (self.newdir or "").strip()
+        raw = (raw or "").strip()
         if not raw:
-            self.msg = t("nd_empty")
-            return
+            self.msg = t("nd_empty"); return False
         cwd = pathlib.Path(raw).expanduser()
         if not cwd.is_dir():
-            self.msg = t("nd_bad", p=raw)        # 留在輸入列，讓人改
-            return
-        persist = self.newdir_persist
-        self.newdir = None
+            self.msg = t("nd_bad", p=raw); return False   # 留在輸入列，讓人改
         extra = None if persist else {"CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1"}
         self.spawn(["claude"], str(cwd), t("o_new") + ("" if persist else t("o_nosave")), extra)
+        return True
+
+    def accept_days(self, buf):
+        try:
+            write_cleanup_days(int(buf))
+            self.msg = t("set_ok", n=int(buf))
+            return True
+        except Exception as e:
+            self.msg = t("set_fail", e=e)
+            return False
+
+    def act_view(self):
+        """開 transcript 檢視器。純唯讀，不動任何檔案、不接續對話、不算額度。"""
+        r = self.current() if self.mode == "sessions" else None
+        if not r:
+            self.msg = t("v_nosess"); return
+        h, w = self.s.getmaxyx()
+        entries = transcript_entries(r["path"])
+        lines = []
+        for role, blks, ts in entries:
+            lines.append(("head", f"{t(ROLE_KEY.get(role, 'v_meta'))}  {ts[:19].replace('T', ' ')}"))
+            for kind, txt in blks:
+                for raw in (txt or "").splitlines() or [""]:
+                    for piece in (dwrap(raw, max(20, w - 4)) if raw.strip() else [""]):
+                        lines.append((kind, "  " + piece))
+            lines.append(("blank", ""))
+        if not lines:
+            self.msg = t("v_empty"); return
+        self.view = {"lines": lines, "top": 0, "row": r, "n": len(entries)}
+
+    def draw_view(self):
+        h, w = self.s.getmaxyx()
+        v = self.view
+        self.put_center(0, t("v_title", n=display_name(v["row"]), c=v["n"]),
+                        cp(P_BAR) | curses.A_BOLD
+                        | (curses.A_REVERSE if not _COLOR_OK else 0))
+        body = h - 2
+        for i, (kind, txt) in enumerate(v["lines"][v["top"]:v["top"] + body]):
+            attr = (cp(P_HEAD) | curses.A_BOLD if kind == "head" else
+                    cp(P_DIM) if kind == "fold" else cp(P_BASE))
+            self.put(1 + i, 0, txt, attr)
+        pos = f"{min(v['top'] + body, len(v['lines']))}/{len(v['lines'])}"
+        self.put(h - 1, 0, pos, cp(P_DIM))
+
+    def act_export(self):
+        """把選中的 session 匯出成 markdown。路徑走同一套行內輸入。"""
+        r = (self.view or {}).get("row") or (self.current() if self.mode == "sessions" else None)
+        if not r:
+            self.msg = t("v_nosess"); return
+        slug = re.sub(r"[^\w.-]+", "-", display_name(r))[:40].strip("-") or "session"
+        name = f"{r['uuid'][:8]}-{slug}.md"
+        self.open_input(t("ex_in"), str(pathlib.Path.cwd() / name),
+                        lambda buf: self.do_export(r, buf),
+                        cands=[str(pathlib.Path.cwd() / name),
+                               str(pathlib.Path.home() / name),
+                               str(pathlib.Path(r["cwd"]) / name) if r["cwd"] else ""])
+
+    def do_export(self, row, raw):
+        raw = (raw or "").strip()
+        if not raw:
+            self.msg = t("nd_empty"); return False
+        out = pathlib.Path(raw).expanduser()
+        if out.exists():                          # 不覆蓋，換個名字就好
+            self.msg = t("ex_exists", p=out); return False
+        try:
+            entries = transcript_entries(row["path"])
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(export_markdown(row, entries), encoding="utf-8")
+        except Exception as e:
+            self.msg = t("ex_fail", e=e); return False
+        self.msg = t("ex_ok", n=len(entries), p=out)
+        return True
 
     def act_copy(self):
         r = self.current()
@@ -1825,37 +2026,43 @@ class UI:
                 self.detail = None
                 continue
 
-            if self.newdir is not None:
-                if c in (10, 13, curses.KEY_ENTER):
-                    self.start_new()
-                elif c == 27:
-                    self.newdir = None
-                elif c == 9:                       # Tab：循環候選，整條換掉
-                    if self.newdir_cands:
-                        self.newdir_i = (self.newdir_i + 1) % len(self.newdir_cands)
-                        self.newdir = self.newdir_cands[self.newdir_i]
-                elif c == 21:                      # Ctrl+U：清空
-                    self.newdir = ""
-                elif c in (curses.KEY_BACKSPACE, 127, 8):
-                    self.newdir = self.newdir[:-1]
-                elif ch and ch.isprintable():
-                    self.newdir += ch
+            if self.view and not self.inp:
+                v, hh = self.view, self.s.getmaxyx()[0] - 2
+                if c in (ord("q"), 27):
+                    self.view = None
+                elif c in (ord("j"), curses.KEY_DOWN):
+                    v["top"] += 1
+                elif c in (ord("k"), curses.KEY_UP):
+                    v["top"] -= 1
+                elif c == curses.KEY_NPAGE or c == 6:
+                    v["top"] += hh
+                elif c == curses.KEY_PPAGE or c == 2:
+                    v["top"] -= hh
+                elif c == ord("g"):
+                    v["top"] = 0
+                elif c == ord("G"):
+                    v["top"] = len(v["lines"]) - hh
+                elif c == ord("e"):
+                    self.act_export()
+                v["top"] = max(0, min(v["top"], max(0, len(v["lines"]) - hh)))
                 continue
 
-            if self.editing_days:
+            if self.inp:
+                inp = self.inp
                 if c in (10, 13, curses.KEY_ENTER):
-                    self.editing_days = False
-                    try:
-                        write_cleanup_days(int(self.daybuf))
-                        self.msg = t("set_ok", n=int(self.daybuf))
-                    except Exception as e:
-                        self.msg = t("set_fail", e=e)
+                    if inp["accept"](inp["buf"]):
+                        self.inp = None            # accept 回 False 就留著讓人改
                 elif c == 27:
-                    self.editing_days = False
+                    self.inp = None
+                elif c == 9 and len(inp["cands"]) > 1:   # Tab：循環候選，整條換掉
+                    inp["i"] = (inp["i"] + 1) % len(inp["cands"])
+                    inp["buf"] = inp["cands"][inp["i"]]
+                elif c == 21:                      # Ctrl+U：清空
+                    inp["buf"] = ""
                 elif c in (curses.KEY_BACKSPACE, 127, 8):
-                    self.daybuf = self.daybuf[:-1]
-                elif ch and ch.isdigit():
-                    self.daybuf += ch
+                    inp["buf"] = inp["buf"][:-1]
+                elif ch and ch.isprintable() and (not inp["digits"] or ch.isdigit()):
+                    inp["buf"] += ch
                 continue
 
             if self.searching:
@@ -1951,13 +2158,17 @@ class UI:
                 self.msg = t("langset", v=LANG_LABEL[LANG])
             elif c == ord("c"):
                 days, _ = read_cleanup_days()
-                self.editing_days, self.daybuf = True, str(days)
+                self.open_input(t("days_in"), str(days), self.accept_days, digits=True)
             elif c == ord("/") and self.mode == "sessions":
                 self.searching, self.query = True, ""
             elif c in (10, 13, curses.KEY_ENTER):
                 self.act_open()
             elif c == ord("i"):
                 self.act_detail()
+            elif c == ord("v"):
+                self.act_view()
+            elif c == ord("E"):
+                self.act_export()
             elif c == ord("n"):
                 self.act_new(persist=True)
             elif c == ord("N"):

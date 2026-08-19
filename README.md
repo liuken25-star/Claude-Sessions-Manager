@@ -118,6 +118,8 @@ Without a TTY (pipes, redirection) it falls back to `--list` automatically.
 | `d` | delete sessions (**press twice** to confirm, batches supported) |
 | `K` | stop: background goes through `claude stop` (conversation kept), interactive gets SIGTERM |
 | `R` | remove a job (`claude rm`, **press twice**, conversation untouched) |
+| **`v`** | **browse this session's conversation** (full screen, read-only, does not resume it or spend quota). `j`/`k` scroll, `g`/`G` ends, `e` export, `q` back |
+| **`E`** | **export to markdown** (path goes through the same input line; never overwrites) |
 | `y` | copy the UUID (OSC 52, reaches the local clipboard over SSH and tmux) |
 | `c` | change `cleanupPeriodDays` |
 | **`L`** | cycle the interface language (remembered) |
@@ -258,10 +260,10 @@ Live checks (dispatches a throwaway background task, cleaned up afterwards)
   ✓ claude stop ends the process, keeps the job    job kept, pid gone
   ✓ claude rm removes the job, keeps the conversation   job gone, conversation intact
 
-Claude Code 2.1.234   32 passed   0 failed   0 skipped
+Claude Code 2.1.234   33 passed   0 failed   0 skipped
 ```
 
-- **28 static checks**: read-only plus help-text comparison; no quota spent, nothing written
+- **29 static checks**: read-only plus help-text comparison; no quota spent, nothing written
 - **4 live checks** (`--live`): dispatch a throwaway background task to verify the job
   lifecycle, cleaned up when done
 - Every failure states **which feature it breaks**, pointing straight at what to fix

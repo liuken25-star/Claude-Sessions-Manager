@@ -831,25 +831,23 @@ def t_new_dir_prompt():
     ui.act_new(persist=True)
     if spawned:
         return FAIL, f"按 n 就直接開了：{spawned}"
-    if ui.newdir != want:
-        return FAIL, f"預設值不是游標那條的 cwd：{ui.newdir} ≠ {want}"
+    if not ui.inp or ui.inp["buf"] != want:
+        return FAIL, f"預設值不是游標那條的 cwd：{ui.inp and ui.inp['buf']} ≠ {want}"
 
-    if len(ui.newdir_cands) > 1:                  # Tab 要真的換到別的候選
-        before = ui.newdir
-        ui.newdir_i = (ui.newdir_i + 1) % len(ui.newdir_cands)
-        ui.newdir = ui.newdir_cands[ui.newdir_i]
-        if ui.newdir == before:
+    if len(ui.inp["cands"]) > 1:                  # Tab 要真的換到別的候選
+        before = ui.inp["buf"]
+        ui.inp["i"] = (ui.inp["i"] + 1) % len(ui.inp["cands"])
+        ui.inp["buf"] = ui.inp["cands"][ui.inp["i"]]
+        if ui.inp["buf"] == before:
             return FAIL, "Tab 沒有換到不同的候選"
 
-    ui.newdir = "/definitely/not/a/dir/xyz"       # 不是目錄 → 拒絕且留在輸入列
-    ui.start_new()
+    if ui.inp["accept"]("/definitely/not/a/dir/xyz"):   # 不是目錄 → 不可放行
+        return FAIL, "路徑不是目錄卻回報成功（輸入列會被關掉）"
     if spawned:
         return FAIL, "路徑不是目錄卻還是開了"
-    if ui.newdir is None:
-        return FAIL, "路徑錯誤時把輸入列關掉了，使用者沒機會改"
 
-    ui.newdir = want                              # 正常路徑 → 開在那裡
-    ui.start_new()
+    if not ui.inp["accept"](want):                # 正常路徑 → 開在那裡
+        return FAIL, "正常路徑卻沒放行"
     if len(spawned) != 1 or spawned[0][1] != want:
         return FAIL, f"沒有開在指定目錄：{spawned}"
     if spawned[0][2] is not None:
@@ -857,12 +855,67 @@ def t_new_dir_prompt():
 
     spawned.clear()                               # N 要帶 SKIP_PROMPT_HISTORY
     ui.act_new(persist=False)
-    ui.newdir = want
-    ui.start_new()
+    ui.inp["accept"](want)
     if not spawned or (spawned[0][2] or {}).get("CLAUDE_CODE_SKIP_PROMPT_HISTORY") != "1":
         return FAIL, f"N 沒有帶不留紀錄的環境變數：{spawned}"
 
     return PASS, "預設值正確、Tab 換候選、壞路徑不放行、N 仍不留紀錄"
+
+
+@check("transcript 解析與匯出", "v 看不到對話、或 E 匯出的內容不對")
+def t_transcript_view():
+    """`v`／`E` 是全工具唯一碰 `message` 內部結構的地方，官方明說那會隨版本變。
+
+    所以驗的是**降級行為**：認得的照顯示、認不得的變成 `〔? …〕`、壞行跳過、
+    整個檔壞掉也不能拋例外。合成一份含所有已知區塊型別的 transcript 來驗，
+    不靠本機剛好有什麼。
+    """
+    m = load_tool()
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    tr = tmp / "fake.jsonl"
+    tr.write_text("\n".join([
+        json.dumps({"type": "user", "timestamp": "2026-08-19T00:00:00Z",
+                    "message": {"content": "你好"}}, ensure_ascii=False),
+        json.dumps({"type": "assistant", "timestamp": "2026-08-19T00:00:01Z",
+                    "message": {"content": [{"type": "thinking", "thinking": ""},
+                                            {"type": "text", "text": "回覆內容"},
+                                            {"type": "tool_use", "name": "Bash"},
+                                            {"type": "brand-new-block"}]}}, ensure_ascii=False),
+        json.dumps({"type": "user", "timestamp": "2026-08-19T00:00:02Z",
+                    "message": {"content": [{"type": "tool_result", "content": "out"}]}},
+                   ensure_ascii=False),
+        json.dumps({"type": "user", "isMeta": True,
+                    "message": {"content": "系統注入"}}, ensure_ascii=False),
+        "{ 這行是壞的",
+        json.dumps({"type": "system", "subtype": "x"}),
+    ]), encoding="utf-8")
+
+    ents = m.transcript_entries(tr)
+    roles = [r for r, _, _ in ents]
+    if roles != ["user", "assistant", "tool", "meta"]:
+        return FAIL, f"角色判定錯誤：{roles}（工具結果應標成 tool、isMeta 標成 meta）"
+
+    kinds = [k for k, _ in ents[1][1]]
+    if kinds != ["fold", "text", "fold", "fold"]:
+        return FAIL, f"區塊分類錯誤：{kinds}"
+    if "回覆內容" not in ents[1][1][1][1]:
+        return FAIL, "assistant 的 text 區塊沒有被取出來"
+    if "?" not in ents[1][1][3][1]:
+        return FAIL, f"未知區塊沒有標成〔? …〕：{ents[1][1][3][1]}"
+
+    if m.transcript_entries(tmp / "does-not-exist.jsonl") != []:
+        return FAIL, "檔案不存在時應回空清單而不是拋例外"
+
+    row = dict(m.load()[0] if m.load() else {}, uuid="0" * 36, path=tr,
+               cwd="/tmp", mtime=0, custom="測試", ai=None, first=None, entry="cli")
+    md = m.export_markdown(row, ents)
+    for must in ("你好", "回覆內容", "系統注入"):
+        if must not in md:
+            return FAIL, f"匯出的 markdown 少了「{must}」"
+    if "> " not in md:
+        return FAIL, "摺疊的區塊沒有寫成引用行"
+    shutil.rmtree(tmp, ignore_errors=True)
+    return PASS, f"四種角色、四種區塊、壞行與缺檔都處理正確（匯出 {len(md)} 字）"
 
 
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
@@ -1022,7 +1075,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_theme_contrast, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_new_dir_prompt, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_theme_contrast, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_new_dir_prompt, t_transcript_view, t_load):
         fn()
 
     if a.live:
