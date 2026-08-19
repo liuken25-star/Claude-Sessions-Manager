@@ -1236,9 +1236,41 @@ class UI:
         d = self.display()
         return d[self.sel] if 0 <= self.sel < len(d) else (None, None, None)
 
+    def sel_key(self):
+        """目前游標指著「誰」——用身分而非索引記住選取。
+
+        清單是按 mtime 排序的，所以 `Enter` 接續一條 session 回來之後那條會跳到最前面，
+        其餘全部往下移一格。只記索引的話，游標會停在原地、指到另一條 session——
+        看起來像「工具自己亂跳」。
+        """
+        d = self.display()
+        if not 0 <= self.sel < len(d):
+            return None
+        kind, obj, _ = d[self.sel]
+        if kind == "header":
+            return ("header", obj)
+        if kind == "session":
+            return ("session", obj["uuid"])
+        return ("orphan", str(obj.get("job") or obj.get("pid") or obj.get("dir")))
+
+    def restore_sel(self, key):
+        """把游標放回同一個對象；對象不見了（例如剛被刪）就留在原位並夾回範圍內。"""
+        d = self.display()
+        if key:
+            for i, (kind, obj, _) in enumerate(d):
+                k = (("header", obj) if kind == "header" else
+                     ("session", obj["uuid"]) if kind == "session" else
+                     ("orphan", str(obj.get("job") or obj.get("pid") or obj.get("dir"))))
+                if k == key:
+                    self.sel = i
+                    return
+        self.sel = max(0, min(self.sel, len(d) - 1))
+
     def refresh_data(self):
+        key = self.sel_key()
         self.rows, self.orph = load(), orphans()
         self.pending_delete = self.pending_kill = self.pending_rm = None
+        self.restore_sel(key)
 
     # ---------- 繪製 ----------
     def put(self, y, x, text, attr=0):

@@ -670,6 +670,72 @@ def t_restore_contained():
     return PASS, "絕對路徑、.. 與含分隔符的名稱都被擋下"
 
 
+@check("重新掃描後游標留在同一條 session", "接續一條 session 回來，游標會指到別條")
+def t_sel_follows_identity():
+    """清單按 mtime 排序，所以 `Enter` 接續一條回來之後那條會跳到最前面。
+
+    游標若只記索引，就會停在原地、指到另一條——使用者看到的是「工具自己亂跳」，
+    而且下一個動作（`d`、`K`）會作用在沒預期的對象上。這裡驗的是**身分**被記住。
+    """
+    m = load_tool()
+    rows = m.load()
+    if len(rows) < 3:
+        return SKIP, "session 太少，排序變動測不出來"
+
+    class FakeScr:
+        def getmaxyx(self): return (40, 120)
+        def erase(self): pass
+        def refresh(self): pass
+
+    def build(grouped):
+        ui = m.UI.__new__(m.UI)
+        ui.s = FakeScr(); ui.rows = [dict(r) for r in rows]; ui.orph = []
+        ui.mode = "sessions"; ui.top = 0; ui.query = ""; ui.searching = False
+        ui.editing_days = False; ui.daybuf = ""; ui.msg = ""; ui.detail = None
+        ui.pending_delete = ui.pending_kill = ui.pending_rm = None
+        ui.picked = set(); ui.grouped = grouped; ui.collapsed = set()
+        return ui
+
+    bad = []
+    for grouped in (False, True):
+        ui = build(grouped)
+        d = ui.display()
+        # 挑一條「不是第一列」的 session 當游標所在
+        idx = next((i for i, e in enumerate(d) if e[0] == "session" and i > 1), None)
+        if idx is None:
+            continue
+        ui.sel = idx
+        target = d[idx][1]["uuid"]
+
+        # 模擬接續回來：那條的 mtime 變成最新，整份重排
+        bumped = [dict(r) for r in ui.rows]
+        newest = max(r["mtime"] for r in bumped) + 60
+        for r in bumped:
+            if r["uuid"] == target:
+                r["mtime"] = newest
+        bumped.sort(key=lambda r: r["mtime"], reverse=True)
+
+        orig_load, orig_orph = m.load, m.orphans
+        m.load = lambda *a, **k: bumped
+        m.orphans = lambda: []
+        try:
+            ui.refresh_data()
+        finally:
+            m.load, m.orphans = orig_load, orig_orph
+
+        d2 = ui.display()
+        if not 0 <= ui.sel < len(d2):
+            bad.append(f"{'grp' if grouped else 'flat'}:游標跑出範圍"); continue
+        kind, obj, _ = d2[ui.sel]
+        got = obj["uuid"] if kind == "session" else f"（{kind}）"
+        if got != target:
+            bad.append(f"{'grp' if grouped else 'flat'}:{target[:8]}→{got[:8]}")
+
+    if not bad:
+        return PASS, "平鋪與分組：排序變動後游標仍指著同一條"
+    return FAIL, "、".join(bad)
+
+
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
 def t_load():
     m = load_tool()
@@ -827,7 +893,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_load):
         fn()
 
     if a.live:
