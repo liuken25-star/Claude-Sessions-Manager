@@ -121,6 +121,12 @@ STR = {
  "empty":   ("（沒有符合的項目）", "(nothing matches)", "（該当なし）"),
  "notitle": ("(無標題)", "(untitled)", "(無題)"),
  "search":  ("搜尋: ", "Search: ", "検索: "),
+ "nd_in":    ("新 session 的目錄: ", "New session in: ", "新しい session のディレクトリ: "),
+ "nd_keys":  ("   Tab 換候選   Enter 開始   Esc 取消",
+               "   Tab next   Enter start   Esc cancel",
+               "   Tab 候補   Enter 開始   Esc 取消"),
+ "nd_bad":   ("⛔ 不是目錄：{p}", "⛔ Not a directory: {p}", "⛔ ディレクトリではありません：{p}"),
+ "nd_empty": ("⛔ 沒有輸入目錄", "⛔ No directory given", "⛔ ディレクトリが未入力です"),
  "days_in": ("cleanupPeriodDays（天，最小 1，Enter 確認 / Esc 取消）: ",
              "cleanupPeriodDays (days, min 1, Enter=ok / Esc=cancel): ",
              "cleanupPeriodDays（日、最小 1、Enter 確定 / Esc 取消）: "),
@@ -1169,6 +1175,11 @@ class UI:
         self.s = stdscr
         self.rows = load()
         self.orph = orphans()
+        self.reset_state()
+
+    def reset_state(self):
+        """把所有 UI 狀態設成初始值。與資料載入分開，測試才能餵假資料再叫這個——
+        不然每加一個狀態欄位，那些手動組 UI 的檢查就會壞一次。"""
         self.mode = "sessions"          # sessions | orphans
         self.sel = 0
         self.top = 0
@@ -1176,6 +1187,10 @@ class UI:
         self.searching = False
         self.editing_days = False       # 正在輸入新的 cleanupPeriodDays
         self.daybuf = ""
+        self.newdir = None              # 正在輸入新 session 的目錄（None = 沒在輸入）
+        self.newdir_persist = True      # 這次輸入是 n 還是 N
+        self.newdir_cands = []          # Tab 循環的候選清單
+        self.newdir_i = 0
         self.msg = ""
         self.pending_delete = None      # 需連按兩次 d
         self.pending_kill = None        # busy session 需連按兩次 K
@@ -1385,7 +1400,12 @@ class UI:
             self.put(3, 3, t("empty"), curses.A_DIM)
 
         # 底部
-        if self.editing_days:
+        if self.newdir is not None:
+            head = t("nd_in") + self.newdir + "▏"
+            self.put(h - 3, 0, head, curses.A_BOLD)
+            self.put(h - 3, dwidth(head), t("nd_keys"),
+                     cp(P_DIM) | (curses.A_DIM if not _COLOR_OK else 0))
+        elif self.editing_days:
             self.put(h - 3, 0, t("days_in") + self.daybuf + "▏", curses.A_BOLD)
         elif self.searching:
             self.put(h - 3, 0, t("search") + self.query + "▏", curses.A_BOLD)
@@ -1701,18 +1721,62 @@ class UI:
         self.msg = t("o_back", w=what)
         self.refresh_data()
 
+    def default_dir(self):
+        """新 session 的預設目錄 = 游標指著的那個 project。
+
+        分組檢視裡把游標移到群組標題列就等於選那個 project，
+        所以「選目錄」多數時候不必打字，移游標就好。
+        """
+        if self.mode == "sessions":
+            d = self.display()
+            if 0 <= self.sel < len(d):
+                kind, obj, _ = d[self.sel]
+                cwd = obj if kind == "header" else (obj.get("cwd") or "")
+                if cwd and pathlib.Path(cwd).is_dir():
+                    return cwd
+        return os.getcwd()
+
+    def dir_candidates(self, first):
+        """Tab 循環的候選：預設值 → 已知 project（近期優先）→ 工具自己的 cwd → 家目錄。"""
+        out = [first]
+        for r in self.rows:                      # rows 已按 mtime 由新到舊
+            c = r.get("cwd")
+            if c and c not in out and pathlib.Path(c).is_dir():
+                out.append(c)
+        for c in (os.getcwd(), str(pathlib.Path.home())):
+            if c not in out:
+                out.append(c)
+        return out
+
     def act_new(self, persist=True):
-        """在選中 session 的 cwd 開一條新的 session。
+        """問要在哪個目錄開新 session；預設值是游標指著的那個 project。
+
+        直接 Enter 就是舊行為（在選中那條的 cwd 開），所以常用情境只多一個 Enter。
+        """
+        self.newdir = self.default_dir()
+        self.newdir_persist = persist
+        self.newdir_cands = self.dir_candidates(self.newdir)
+        self.newdir_i = 0
+        self.msg = ""
+
+    def start_new(self):
+        """把輸入列的目錄開成 session。
 
         persist=False 時設 CLAUDE_CODE_SKIP_PROMPT_HISTORY=1 —— 對話照跑但完全不落地。
         （`--no-session-persistence` 只能配 `--print`，互動模式必須走環境變數。）
         """
-        r = self.current() if self.mode == "sessions" else None
-        cwd = (r or {}).get("cwd") or os.getcwd()
-        if not pathlib.Path(cwd).is_dir():
-            cwd = os.getcwd()
+        raw = (self.newdir or "").strip()
+        if not raw:
+            self.msg = t("nd_empty")
+            return
+        cwd = pathlib.Path(raw).expanduser()
+        if not cwd.is_dir():
+            self.msg = t("nd_bad", p=raw)        # 留在輸入列，讓人改
+            return
+        persist = self.newdir_persist
+        self.newdir = None
         extra = None if persist else {"CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1"}
-        self.spawn(["claude"], cwd, t("o_new") + ("" if persist else t("o_nosave")), extra)
+        self.spawn(["claude"], str(cwd), t("o_new") + ("" if persist else t("o_nosave")), extra)
 
     def act_copy(self):
         r = self.current()
@@ -1748,6 +1812,23 @@ class UI:
 
             if self.detail:
                 self.detail = None
+                continue
+
+            if self.newdir is not None:
+                if c in (10, 13, curses.KEY_ENTER):
+                    self.start_new()
+                elif c == 27:
+                    self.newdir = None
+                elif c == 9:                       # Tab：循環候選，整條換掉
+                    if self.newdir_cands:
+                        self.newdir_i = (self.newdir_i + 1) % len(self.newdir_cands)
+                        self.newdir = self.newdir_cands[self.newdir_i]
+                elif c == 21:                      # Ctrl+U：清空
+                    self.newdir = ""
+                elif c in (curses.KEY_BACKSPACE, 127, 8):
+                    self.newdir = self.newdir[:-1]
+                elif ch and ch.isprintable():
+                    self.newdir += ch
                 continue
 
             if self.editing_days:

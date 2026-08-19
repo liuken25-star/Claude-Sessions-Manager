@@ -107,7 +107,7 @@ Without a TTY (pipes, redirection) it falls back to `--list` automatically.
 |---|---|
 | `j`/`k`, `↑`/`↓`, `PgUp`/`PgDn`, `g`/`G` | move |
 | `Enter` | **open in this terminal**: not running → `claude -r`, running in background → `claude attach`; returns to the list on exit |
-| `n` / `N` | new session in the selected session's directory / **new but with nothing recorded** |
+| `n` / `N` | new session / **new but with nothing recorded**. Asks for the directory first, prefilled with the project under the cursor; `Tab` cycles known directories, `Enter` starts |
 | `i` | details (every path deletion would touch, days until auto-delete, job info). Also works in the **leftover view** and on a **group header** — the panel matches the row type: process / job / whole project |
 | `Space` / `a` | select / select all (`Space` on a group header takes the whole group) |
 | `Tab` / `←` `→` | grouped ⇄ flat view (**grouped by default**) / collapse and expand |
@@ -256,10 +256,10 @@ Live checks (dispatches a throwaway background task, cleaned up afterwards)
   ✓ claude stop ends the process, keeps the job    job kept, pid gone
   ✓ claude rm removes the job, keeps the conversation   job gone, conversation intact
 
-Claude Code 2.1.234   28 passed   0 failed   0 skipped
+Claude Code 2.1.234   30 passed   0 failed   0 skipped
 ```
 
-- **24 static checks**: read-only plus help-text comparison; no quota spent, nothing written
+- **26 static checks**: read-only plus help-text comparison; no quota spent, nothing written
 - **4 live checks** (`--live`): dispatch a throwaway background task to verify the job
   lifecycle, cleaned up when done
 - Every failure states **which feature it breaks**, pointing straight at what to fix

@@ -421,10 +421,9 @@ def t_widths_tui():
         m.LANG = lang
         ui = m.UI.__new__(m.UI)
         ui.s = FakeScr(); ui.rows = rows; ui.orph = []
-        ui.mode = "sessions"; ui.sel = 0; ui.top = 0; ui.query = ""; ui.searching = False
-        ui.editing_days = False; ui.daybuf = ""; ui.msg = ""; ui.detail = None
-        ui.pending_delete = ui.pending_kill = ui.pending_rm = None
-        ui.picked = set(); ui.grouped = grouped; ui.collapsed = set()
+        ui.reset_state()
+        ui.grouped = grouped                     # ← 這道檢查的重點，不能靠預設值
+        ui.sel = 0
         drawn = {}
         ui.put = lambda y, x, txt, a=0: drawn.__setitem__(y, drawn.get(y, "") + txt)
         ui.draw()
@@ -488,10 +487,8 @@ def t_widths_group():
 
         ui = m.UI.__new__(m.UI)
         ui.s = FakeScr(); ui.rows = fake; ui.orph = []
-        ui.mode = "sessions"; ui.sel = 0; ui.top = 0; ui.query = ""; ui.searching = False
-        ui.editing_days = False; ui.daybuf = ""; ui.msg = ""; ui.detail = None
-        ui.pending_delete = ui.pending_kill = ui.pending_rm = None
-        ui.picked = set(); ui.grouped = True; ui.collapsed = set()
+        ui.reset_state()
+        ui.grouped = True                        # 這道專驗群組標題列
         drawn = {}
         ui.put = lambda y, x, txt, a=0: drawn.__setitem__(y, drawn.get(y, "") + txt)
         ui.draw()
@@ -557,11 +554,9 @@ def t_widths_orphan():
     for lang in ("zh", "en", "ja"):
         m.LANG = lang
         ui = m.UI.__new__(m.UI)
-        ui.s = FakeScr(); ui.rows = m.load(); ui.orph = fake; ui.mode = "orphans"
-        ui.sel = 0; ui.top = 0; ui.query = ""; ui.searching = False
-        ui.editing_days = False; ui.daybuf = ""; ui.msg = ""; ui.detail = None
-        ui.pending_delete = ui.pending_kill = ui.pending_rm = None
-        ui.picked = set(); ui.grouped = False; ui.collapsed = set()
+        ui.s = FakeScr(); ui.rows = m.load(); ui.orph = fake
+        ui.reset_state()
+        ui.mode, ui.grouped, ui.sel = "orphans", False, 0
         drawn = {}
         ui.put = lambda y, x, txt, a=0: drawn.__setitem__(y, drawn.get(y, "") + txt)
         ui.draw()
@@ -611,12 +606,9 @@ def t_detail_orphan():
         """建 UI、按 i、檢查面板。回傳是否算一次有效產出。"""
         nonlocal made
         ui = m.UI.__new__(m.UI)
-        ui.s = FakeScr(); ui.rows = rows; ui.orph = fake; ui.mode = "orphans"
-        ui.sel = 0; ui.top = 0; ui.query = ""; ui.searching = False
-        ui.editing_days = False; ui.daybuf = ""; ui.msg = ""; ui.detail = None
-        ui.pending_delete = ui.pending_kill = ui.pending_rm = None
-        ui.pending_purge = None; ui.picked = set()
-        ui.grouped = False; ui.collapsed = set()
+        ui.s = FakeScr(); ui.rows = rows; ui.orph = fake
+        ui.reset_state()
+        ui.mode, ui.grouped, ui.sel = "orphans", False, 0
         setup(ui)
         ui.act_detail()
         if not ui.detail:
@@ -690,10 +682,8 @@ def t_sel_follows_identity():
     def build(grouped):
         ui = m.UI.__new__(m.UI)
         ui.s = FakeScr(); ui.rows = [dict(r) for r in rows]; ui.orph = []
-        ui.mode = "sessions"; ui.top = 0; ui.query = ""; ui.searching = False
-        ui.editing_days = False; ui.daybuf = ""; ui.msg = ""; ui.detail = None
-        ui.pending_delete = ui.pending_kill = ui.pending_rm = None
-        ui.picked = set(); ui.grouped = grouped; ui.collapsed = set()
+        ui.reset_state()
+        ui.grouped = grouped                     # ← build() 的參數，不能靠預設值
         return ui
 
     bad = []
@@ -734,6 +724,75 @@ def t_sel_follows_identity():
     if not bad:
         return PASS, "平鋪與分組：排序變動後游標仍指著同一條"
     return FAIL, "、".join(bad)
+
+
+@check("n 先問目錄，不直接開", "按 n 會在沒預期的目錄開 session")
+def t_new_dir_prompt():
+    """`n` 只開輸入列、不動手；預設值是游標指著的那個 project；Tab 會換候選；
+    路徑不是目錄時拒絕並留在輸入列。
+
+    `spawn` 換成記錄器，所以這道檢查不會真的開任何 session。
+    """
+    m = load_tool()
+    rows = m.load()
+    if not rows:
+        return SKIP, "本機無 session"
+
+    class FakeScr:
+        def getmaxyx(self): return (30, 120)
+        def erase(self): pass
+        def refresh(self): pass
+
+    spawned = []
+    ui = m.UI.__new__(m.UI)
+    ui.s = FakeScr(); ui.rows = rows; ui.orph = []
+    ui.reset_state()
+    ui.grouped = False
+    ui.spawn = lambda cmd, cwd, what, extra=None: spawned.append((cmd, cwd, extra))
+
+    d = ui.display()
+    idx = next((i for i, e in enumerate(d) if e[0] == "session"
+                and e[1].get("cwd") and pathlib.Path(e[1]["cwd"]).is_dir()), None)
+    if idx is None:
+        return SKIP, "沒有 cwd 還存在的 session"
+    ui.sel = idx
+    want = d[idx][1]["cwd"]
+
+    ui.act_new(persist=True)
+    if spawned:
+        return FAIL, f"按 n 就直接開了：{spawned}"
+    if ui.newdir != want:
+        return FAIL, f"預設值不是游標那條的 cwd：{ui.newdir} ≠ {want}"
+
+    if len(ui.newdir_cands) > 1:                  # Tab 要真的換到別的候選
+        before = ui.newdir
+        ui.newdir_i = (ui.newdir_i + 1) % len(ui.newdir_cands)
+        ui.newdir = ui.newdir_cands[ui.newdir_i]
+        if ui.newdir == before:
+            return FAIL, "Tab 沒有換到不同的候選"
+
+    ui.newdir = "/definitely/not/a/dir/xyz"       # 不是目錄 → 拒絕且留在輸入列
+    ui.start_new()
+    if spawned:
+        return FAIL, "路徑不是目錄卻還是開了"
+    if ui.newdir is None:
+        return FAIL, "路徑錯誤時把輸入列關掉了，使用者沒機會改"
+
+    ui.newdir = want                              # 正常路徑 → 開在那裡
+    ui.start_new()
+    if len(spawned) != 1 or spawned[0][1] != want:
+        return FAIL, f"沒有開在指定目錄：{spawned}"
+    if spawned[0][2] is not None:
+        return FAIL, "persist=True 卻帶了不留紀錄的環境變數"
+
+    spawned.clear()                               # N 要帶 SKIP_PROMPT_HISTORY
+    ui.act_new(persist=False)
+    ui.newdir = want
+    ui.start_new()
+    if not spawned or (spawned[0][2] or {}).get("CLAUDE_CODE_SKIP_PROMPT_HISTORY") != "1":
+        return FAIL, f"N 沒有帶不留紀錄的環境變數：{spawned}"
+
+    return PASS, "預設值正確、Tab 換候選、壞路徑不放行、N 仍不留紀錄"
 
 
 @check("load() 能列出 session 且名稱非空", "清單顯示異常")
@@ -893,7 +952,7 @@ def main():
     print("靜態檢查（唯讀，不花額度）")
     for fn in (t_projects, t_jsonl, t_fields, t_history, t_sidedirs, t_settings,
                t_days_min, t_agents_json, t_agents_id, t_subcommands, t_nsp,
-               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_load):
+               t_flags, t_purge, t_tool, t_undefined, t_str_keys, t_label_widths, t_widths, t_widths_tui, t_widths_group, t_widths_orphan, t_detail_orphan, t_restore_contained, t_sel_follows_identity, t_new_dir_prompt, t_load):
         fn()
 
     if a.live:
