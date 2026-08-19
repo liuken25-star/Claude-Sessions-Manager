@@ -1085,6 +1085,30 @@ def t_plan_files():
 
         if m.plan_files({"uuid": "u3", "slug": None, "cwd": "/x"}, []):
             return FAIL, "沒有 slug 卻回傳了檔案"
+
+        # 批次刪掉共用同一 slug 的兩條時，兩邊不能互相把對方算成「還在用」——
+        # 否則兩個擁有者都沒了，plan 檔卻留成孤兒。
+        a = {"uuid": "u1", "slug": "abc", "cwd": "/x", "pid": 0, "path": tmp / "a.jsonl",
+             "proj": tmp, "size": 0, "msgs": 0, "mtime": 0, "custom": "a", "ai": None,
+             "first": None, "entry": "cli", "kind": "cli", "job": None}
+        b = dict(a, uuid="u2", custom="b", path=tmp / "b.jsonl")
+        (tmp / "a.jsonl").write_text("{}", encoding="utf-8")
+        (tmp / "b.jsonl").write_text("{}", encoding="utf-8")
+        dest = tmp / "trash"; dest.mkdir()
+        m.delete_many([a, b], [a, b], dest)
+        left = sorted(f.name for f in tmp.glob("abc*"))
+        if left:
+            return FAIL, f"兩條共用 slug 的都刪了，plan 卻留下：{left}"
+
+        # 反過來：其中一條還在跑（會被略過）→ plan 必須留著
+        for name in ("abc.md", "abc.workshop.md"):
+            (tmp / name).write_text("x", encoding="utf-8")
+        (tmp / "a.jsonl").write_text("{}", encoding="utf-8")
+        alive = dict(b, pid=4242)
+        dest2 = tmp / "trash2"; dest2.mkdir()
+        m.delete_many([a, alive], [a, alive], dest2)
+        if not (tmp / "abc.md").exists():
+            return FAIL, "還有執行中的 session 共用該 slug，plan 卻被刪了"
     finally:
         m.plan_dir = keep
         shutil.rmtree(tmp, ignore_errors=True)

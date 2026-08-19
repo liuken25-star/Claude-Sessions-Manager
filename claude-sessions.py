@@ -1049,6 +1049,11 @@ def delete_many(targets, others=None, dest=None):
     """
     ok, removed, skipped, errors, done = 0, 0, [], [], []
     dest, manifest = dest or trash_dir(), []
+    # 判斷「plan 還有沒有別的 session 在用」時，要把**這一批也會被刪的**排除掉。
+    # 否則批次刪掉共用同一 slug 的兩條時，兩邊會互相把對方算成「還在用」，
+    # 結果兩個擁有者都沒了、plan 檔卻留成孤兒。執行中被略過的那些仍算存活。
+    doomed = {r["uuid"] for r in targets if not r.get("pid")}
+    others = [o for o in (others or []) if o["uuid"] not in doomed]
     for r in targets:
         if r.get("pid"):
             skipped.append(r)
@@ -1881,7 +1886,10 @@ class UI:
 
         if self.pending_delete != key:
             self.pending_delete = key
-            paths = sum(len(delete_targets(r, self.rows)) for r in dead)
+            # 預覽的路徑數也要用同一套「排除本批」的算法，不然數字會少報
+            gone = {r["uuid"] for r in dead}
+            rest = [o for o in self.rows if o["uuid"] not in gone]
+            paths = sum(len(delete_targets(r, rest)) for r in dead)
             hh = history_filter_count([r["uuid"] for r in dead])
             names = t("sep").join(f"{r['uuid'][:8]} {display_name(r)}" for r in dead[:4])
             if len(dead) > 4:
